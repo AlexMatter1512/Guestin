@@ -182,3 +182,17 @@
     padding-inline: 8px;
   }
 }
+
+.day-window {
+  /* A neighboring day can extend below the active list while swiping. */
+  overflow-x: clip;
+}
+.day-track {
+  position: relative;
+}
+.day-track .neighbor {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  pointer-events: none;
+}

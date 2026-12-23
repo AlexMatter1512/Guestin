@@ -22,8 +22,8 @@
   import FeedbackToast from "$lib/components/FeedbackToast.svelte";
   import { toast } from "svelte-sonner";
   import { connectLive } from "$lib/live";
-  import { flip } from "svelte/animate";
-  import { codeDates, codesOnDay, propertyDay, codeConflicts } from "$lib/code-dates";
+  import CodeList from "$lib/components/CodeList.svelte";
+  import { codeDates, propertyDay, codeConflicts } from "$lib/code-dates";
   import AccessCalendar from "$lib/components/AccessCalendar.svelte";
   import { Switch } from "$lib/components/ui/switch";
   import GuestPageSettings from "$lib/components/GuestPageSettings.svelte";
@@ -553,25 +553,67 @@
     pOut = p?.checkOut ?? "11:00";
     propertyForm = true;
   }
+  const dayGap = 12;
+  let track = $state<HTMLDivElement>();
+  let offset = $state(0);
   let swipeStart: Touch | undefined;
-  function startSwipe(event: TouchEvent) {
+  let settling: Animation | undefined;
+
+  function cancelSwipe() {
     swipeStart = undefined;
-    if (!datedList || event.touches.length !== 1) return;
-    if (event.target instanceof Element && event.target.closest("input, select, textarea, [role=dialog]")) return;
+    if (settling) {
+      settling.onfinish = null;
+      settling.cancel();
+    }
+    settling = undefined;
+    offset = 0;
+  }
+  $effect(() => {
+    datedList;
+    activeCodeDate;
+    propertyId;
+    return cancelSwipe;
+  });
+  function startSwipe(event: TouchEvent) {
+    if (event.touches.length !== 1) return cancelSwipe();
+    if (!datedList || settling || !track) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("input, select, textarea, [role=dialog]")
+    )
+      return;
     swipeStart = event.touches[0];
   }
-  function finishSwipe(event: TouchEvent) {
-    const start = swipeStart;
+  function moveSwipe(event: TouchEvent) {
+    if (!swipeStart || !track) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - swipeStart.clientX;
+    const dy = touch.clientY - swipeStart.clientY;
+    if (!offset && Math.abs(dy) > 10 && Math.abs(dx) < 2 * Math.abs(dy))
+      return cancelSwipe();
+    if (!offset && Math.abs(dx) < 10) return;
+    const width = track.clientWidth + dayGap;
+    offset = Math.max(-width, Math.min(dx, width));
+  }
+  function finishSwipe() {
     swipeStart = undefined;
-    const end = event.changedTouches[0];
-    if (!datedList || !start || !end || start.identifier !== end.identifier) return;
-    const dx = end.clientX - start.clientX;
-    const dy = end.clientY - start.clientY;
-    if (Math.abs(dx) < 55 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-    const delta = dx < 0 ? 1 : -1;
-    codeDate = new Date(Date.parse(activeCodeDate + "T12:00:00Z") + delta * 86400000)
-      .toISOString()
-      .slice(0, 10);
+    if (!offset || !track || settling) return;
+    const width = track.clientWidth + dayGap;
+    const direction =
+      Math.abs(offset) < Math.min(80, width * 0.22) ? 0 : Math.sign(offset);
+    function finish() {
+      if (direction) codeDate = days[1 - direction];
+      cancelSwipe();
+    }
+    if (reducedMotion.current) return finish();
+    settling = track.animate(
+      [
+        { transform: `translateX(${offset}px)` },
+        { transform: `translateX(${direction * width}px)` },
+      ],
+      { duration: 170, easing: "ease-out", fill: "forwards" },
+    );
+    settling.onfinish = finish;
   }
   function signedOut() {
     resetAccountUI();
@@ -594,9 +636,12 @@
       currentPassword = newPassword = confirmPassword = "";
     }
   }
-  async function revoke(c: any) {
-    if (!confirm(t("Revoke this guest link immediately?"))) return;
+  let revokeTarget = $state<any>(null);
+  async function revoke() {
+    const c = revokeTarget;
+    if (!c || !canManageCode(c) || c.revoked) return;
     await api(`codes/${c.id}/revoke`, {});
+    revokeTarget = null;
     await reload();
     notice = "Access revoked.";
   }
@@ -737,6 +782,7 @@
     await preferences({ language: locale });
   }
   function readRoute() {
+    revokeTarget = null;
     collision = null;
     const recovery = location.hash.match(
       /^#\/(reset-password|verify-email)\/([A-Za-z0-9_-]+)$/,
@@ -987,9 +1033,13 @@
   const todayCodeDate = $derived(dayAt(new Date(currentTime).toISOString()));
   const datedList = $derived(tab === "Codes" && !editing && !detailCodeId && !staffCodes);
   const activeCodeDate = $derived(codeDate || todayCodeDate);
-  const selectedDay = $derived(
-    codesOnDay(activeCodeDate, property?.timezone ?? "UTC"),
-  );
+  function adjacentDay(date: string, delta: number) {
+    return new Date(Date.parse(date + "T12:00:00Z") + delta * 86400000)
+      .toISOString().slice(0, 10);
+  }
+  const days = $derived(staffCodes ? [""] : [
+    adjacentDay(activeCodeDate, -1), activeCodeDate, adjacentDay(activeCodeDate, 1),
+  ]);
   const filtered = $derived(
     codes.filter(
       (c) =>
@@ -999,29 +1049,9 @@
         (codeStatus === "all" ||
           (codeStatus === "Non revoked"
             ? !c.revoked
-            : statusOf(c) === codeStatus)) &&
-        (staffCodes || selectedDay(c)),
+            : statusOf(c) === codeStatus)),
     ),
   );
-  const codeGroups = $derived.by(() => {
-    if (staffCodes) return [{ label: "", codes: filtered }];
-    const groups = [
-      { label: "Arriving today", codes: [] as any[] },
-      { label: "Staying", codes: [] as any[] },
-      { label: "Leaving today", codes: [] as any[] },
-    ];
-    for (const code of filtered) {
-      const starts = code.grants.map((g: any) => dayAt(g.start));
-      const ends = code.grants.map((g: any) => dayAt(g.end, -1));
-      const start =
-        starts.sort()[0] ?? code.breakfast?.start ?? dayAt(code.created);
-      const end = ends.sort().at(-1) ?? code.breakfast?.end ?? start;
-      const group =
-        start === activeCodeDate ? 0 : end === activeCodeDate ? 2 : 1;
-      groups[group].codes.push(code);
-    }
-    return groups.filter((group) => group.codes.length);
-  });
   const hasCodeFilters = $derived(
     !!search || codeStatus !== "Non revoked",
   );
@@ -1356,6 +1386,7 @@
   // Back and the guided tour can revisit the current form within this page only.
   let hasDraft = false;
   function resetAccountUI() {
+    revokeTarget = null;
     collision = null;
     routeReady = false;
     pushLoadedFor = "";
@@ -1778,6 +1809,13 @@
   let tourDoorId = $state(""),
     tourCodeId = $state(""),
     resumeTourDraft = false;
+  const toastBottom = $derived(
+    desktop.current || editing || doorEditor
+      ? "calc(84px + env(safe-area-inset-bottom))"
+      : tab === "Activity" || (tab === "Codes" && !detailCodeId)
+        ? "calc(214px + env(safe-area-inset-bottom))"
+        : "calc(154px + env(safe-area-inset-bottom))",
+  );
   const isSubpage = $derived(
     editing ||
       !!detailCodeId ||
@@ -2116,12 +2154,12 @@
   position="bottom-center"
   closeButton
   offset={{
-    bottom: "calc(84px + env(safe-area-inset-bottom))",
+    bottom: toastBottom,
     left: "24px",
     right: "24px",
   }}
   mobileOffset={{
-    bottom: "calc(84px + env(safe-area-inset-bottom))",
+    bottom: toastBottom,
     left: "16px",
     right: "16px",
   }}
@@ -2369,8 +2407,9 @@
     <main
       class:dated-list={datedList}
       ontouchstart={startSwipe}
+      ontouchmove={moveSwipe}
       ontouchend={finishSwipe}
-      ontouchcancel={() => (swipeStart = undefined)}
+      ontouchcancel={cancelSwipe}
       class:settings-index={tab === "Other" ||
         (tab === "Settings" && !settingsPage)}
     >
@@ -2386,7 +2425,11 @@
                 onchange={(day) => (codeDate = day)}
               />
             </h1>
-            {#if activeCodeDate !== todayCodeDate}
+            {#if activeCodeDate === todayCodeDate}
+              <span class="today-button inline-flex items-center text-sm font-medium text-muted-foreground">
+                {t("Today")}
+              </span>
+            {:else}
               <Button variant="ghost" class="quiet today-button" onclick={() => (codeDate = "")}>
                 {t("Go to today")}
               </Button>
@@ -2716,7 +2759,7 @@
                         disabled={!!managedCode.revoked ||
                           busy ||
                           !canManageCode(managedCode)}
-                        onclick={() => act(() => revoke(managedCode))}
+                        onclick={() => (revokeTarget = managedCode)}
                         >{t("Revoke")}</Button
                       >
                     </div>
@@ -3019,131 +3062,92 @@
                     }}>{t("Clear filters")}</Button
                   >
                 </div>{/if}
-              <Item.Group
-                class={cn(
-                  "code-list",
-                  (staffCodes || !filtered.length) && "workspace-list",
-                )}
-              >
-                {#if filtered.length}
-                  {#each codeGroups as group (group.label)}
-                    <section
-                      class="code-list-group"
-                      aria-label={t(group.label || "Staff access")}
-                    >
-                      {#if group.label}<h2 class="code-group-heading">
-                          {t(group.label)}
-                        </h2>{/if}
-                      <div class:workspace-list={!!group.label}>
-                        {#each group.codes as c (c.id)}<article
-                            animate:flip={{
-                              duration: reducedMotion.current ? 0 : 220,
-                            }}
-                            transition:fly={{
-                              y: 8,
-                              duration: reducedMotion.current ? 0 : 180,
-                              easing: cubicOut,
-                            }}
-                            class="code-row"
-                            data-code-id={c.id}
-                          >
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              class="code-summary"
-                              onclick={() =>
-                                demoMode ? edit(c) : (detailCodeId = c.id)}
-                              ><span class="row"
-                                ><strong>{c.label}</strong>{#if c.revoked}<Badge
-                                    variant="secondary"
-                                    class="badge">{t("Revoked")}</Badge
-                                  >{:else if c.grants.some((g: any) => g.claim)}<Badge
-                                    variant="secondary"
-                                    class="badge attention"
-                                    >{t("Needs review")}</Badge
-                                  >{/if}</span
-                              ><span class="muted validity">{codeRange(c)}</span
-                              ><span class="row badges"
-                                >{#each c.grants.slice(0, 3) as g (g.doorId)}<Badge
-                                    variant="secondary"
-                                    class="badge"
-                                    >{doors.find((d) => d.id === g.doorId)
-                                      ?.name}</Badge
-                                  >{/each}{#if c.grants.length > 3}<Badge
-                                    variant="secondary"
-                                    class="badge">+{c.grants.length - 3}</Badge
-                                  >{/if}{#if c.breakfast}<span class="muted"
-                                    ><Coffee size={13} />
-                                    {c.breakfastUsed}/{c.breakfast.total}</span
-                                  >{/if}<span
-                                  class="muted"
-                                  title={t("Successful requests")}
-                                  aria-label={t("Successful requests") +
-                                    ": " +
-                                    (reports.find((r) => r.id === c.id)
-                                      ?.accepted ?? 0)}
-                                  ><ChartNoAxesColumn size={13} />{reports.find(
-                                    (r) => r.id === c.id,
-                                  )?.accepted ?? 0}</span
-                                ></span
-                              ></Button
-                            >
-                            <CodeRowActions
-                              label={c.label}
-                              link={c.link}
-                              revoked={!!c.revoked}
-                              canManage={canManageCode(c) && !busy}
-                              onedit={() => edit(c)}
-                              onrevoke={() => act(() => revoke(c))}
-                              oncopy={() => void copy(c.link)}
-                              onshare={() => act(() => prepareShare(c))}
-                            />
-                          </article>{/each}
-                      </div>
-                    </section>
-                  {/each}
-                {:else}<div class="empty-state">
-                    <KeyRound size={36} />
-                    <h2>
-                      {t(
-                        hasCodeFilters
-                          ? "No matching codes"
-                          : staffCodes
-                            ? "No staff codes yet"
-                            : propertyId
-                              ? "No codes for this date"
-                              : "Your next guest starts here",
-                      )}
-                    </h2>
-                    <p>
-                      {t(
-                        staffCodes
-                          ? "Use + below to create a staff access code."
+              {#snippet actions(c: any)}
+                <CodeRowActions
+                  label={c.label}
+                  link={c.link}
+                  revoked={!!c.revoked}
+                  canManage={canManageCode(c) && !busy}
+                  onedit={() => edit(c)}
+                  onrevoke={() => (revokeTarget = c)}
+                  oncopy={() => void copy(c.link)}
+                  onshare={() => act(() => prepareShare(c))}
+                />
+              {/snippet}
+              {#snippet empty()}
+                <div class="empty-state">
+                  <KeyRound size={36} />
+                  <h2>
+                    {t(
+                      hasCodeFilters
+                        ? "No matching codes"
+                        : staffCodes
+                          ? "No staff codes yet"
                           : propertyId
-                            ? "Choose another date or use + below to create an access code."
-                            : "Create a link with just the doors and breakfast allowance they need.",
-                      )}
-                    </p>
-                    {#if !propertyId}{#if user.role === "owner"}<Button
-                          type="button"
-                          variant="outline"
-                          onclick={() => openSettings("properties")}
-                          >{t("Set up a property")}</Button
-                        >{:else}<p>
-                          {t(
-                            "Ask an owner to set up a property and its doors.",
-                          )}
-                        </p>{/if}{:else if hasCodeFilters}<Button
+                            ? "No codes for this date"
+                            : "Your next guest starts here",
+                    )}
+                  </h2>
+                  <p>
+                    {t(
+                      staffCodes
+                        ? "Use + below to create a staff access code."
+                        : propertyId
+                          ? "Choose another date or use + below to create an access code."
+                          : "Create a link with just the doors and breakfast allowance they need.",
+                    )}
+                  </p>
+                  {#if !propertyId}{#if user.role === "owner"}<Button
                         type="button"
                         variant="outline"
-                        onclick={() => {
-                          search = "";
-                          codeDate = "";
-                          codeStatus = "Non revoked";
-                        }}>{t("Clear filters")}</Button
-                      >{/if}
-                  </div>{/if}
-              </Item.Group>{/if}
+                        onclick={() => openSettings("properties")}
+                        >{t("Set up a property")}</Button
+                      >{:else}<p>
+                        {t("Ask an owner to set up a property and its doors.")}
+                      </p>{/if}{:else if hasCodeFilters}<Button
+                      type="button"
+                      variant="outline"
+                      onclick={() => {
+                        search = "";
+                        codeDate = "";
+                        codeStatus = "Non revoked";
+                      }}>{t("Clear filters")}</Button
+                    >{/if}
+                </div>
+              {/snippet}
+              <div class="day-window">
+                <div
+                  class="day-track"
+                  bind:this={track}
+                  style:transform={offset
+                    ? `translateX(${offset}px)`
+                    : undefined}
+                >
+                  {#each days as date, index (date)}
+                    {@const position = staffCodes ? 0 : index - 1}
+                    <div
+                      class:neighbor={position !== 0}
+                      style:left={`calc(${position * 100}% + ${position * dayGap}px)`}
+                    >
+                      <CodeList
+                        {date}
+                        timezone={property?.timezone ?? "UTC"}
+                        codes={filtered}
+                        {doors}
+                        {reports}
+                        {codeRange}
+                        {actions}
+                        {empty}
+                        reducedMotion={reducedMotion.current}
+                        preview={position !== 0}
+                        visible={position === 0 || offset * position < 0}
+                        onopen={(c) =>
+                          demoMode ? edit(c) : (detailCodeId = c.id)}
+                      />
+                    </div>
+                  {/each}
+                </div>
+              </div>{/if}
           {:else if tab === "Activity"}<NotificationHistory
               userId={user.id}
               onread={refreshUnread}
@@ -4047,9 +4051,41 @@
           {/if}
         </div>
       {/key}
-      <Dialog.Root open={!!collision} onOpenChange={(open) => {
-        if (!open) collision = null;
-      }}>
+      <Dialog.Root
+        open={!!revokeTarget}
+        onOpenChange={(open) => {
+          if (!open && !busy) revokeTarget = null;
+        }}
+      >
+        <Dialog.Content class="sm:max-w-md">
+          <Dialog.Header>
+            <Dialog.Title
+              >{t("Revoke this guest link immediately?")}</Dialog.Title
+            >
+            <Dialog.Description class="break-words"
+              >{revokeTarget?.label}</Dialog.Description
+            >
+          </Dialog.Header>
+          <Dialog.Footer>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onclick={() => (revokeTarget = null)}>{t("Cancel")}</Button
+            >
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onclick={() => act(revoke)}>{t("Revoke")}</Button
+            >
+          </Dialog.Footer>
+        </Dialog.Content>
+      </Dialog.Root>
+      <Dialog.Root
+        open={!!collision}
+        onOpenChange={(open) => {
+          if (!open) collision = null;
+        }}
+      >
         <Dialog.Content class="max-h-[85dvh] overflow-y-auto sm:max-w-md">
           {#if collision}
             <Dialog.Header>
@@ -4058,21 +4094,30 @@
                 {#if collision.multiple}
                   {t("Multiple access codes conflict.")}
                 {:else}
-                  <strong class="text-foreground">{collision.label}</strong><br />
-                  {t("Created by")} {collision.creator}<br />
+                  <strong class="text-foreground">{collision.label}</strong><br
+                  />
+                  {t("Created by")}
+                  {collision.creator}<br />
                   {collision.reasons.join(" · ")}
                 {/if}
               </Dialog.Description>
             </Dialog.Header>
             <Button variant="outline" onclick={viewConflicts}>
-              {collision.date ? t("View codes on") + " " + formatDisplayDate(collision.date) : t("View staff codes")}
+              {collision.date
+                ? t("View codes on") + " " + formatDisplayDate(collision.date)
+                : t("View staff codes")}
             </Button>
             <Dialog.Footer>
-              <Button variant="ghost" onclick={() => (collision = null)}>{t("Cancel")}</Button>
-              <Button disabled={busy} onclick={() => {
-                collision = null;
-                void act(() => publishCode(codeInputSchema.parse(draft)));
-              }}>{t(editId ? "Save anyway" : "Create anyway")}</Button>
+              <Button variant="ghost" onclick={() => (collision = null)}
+                >{t("Cancel")}</Button
+              >
+              <Button
+                disabled={busy}
+                onclick={() => {
+                  collision = null;
+                  void act(() => publishCode(codeInputSchema.parse(draft)));
+                }}>{t(editId ? "Save anyway" : "Create anyway")}</Button
+              >
             </Dialog.Footer>
           {/if}
         </Dialog.Content>

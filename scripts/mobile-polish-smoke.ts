@@ -129,19 +129,53 @@ try {
     ],
     breakfast: null,
   });
+  // Both previews extend below the selected day's two rows.
+  for (const delta of [-1, 1]) {
+    const date = new Date(Date.parse(today + "T12:00:00Z") + delta * 86400000)
+      .toISOString().slice(0, 10);
+    for (let i = 0; i < 3; i++) {
+      await api("codes", {
+        ...payload,
+        label: `Preview ${delta} / ${i}`,
+        grants: [{
+          ...payload.grants[0],
+          start: date + "T12:00:00Z",
+          end: date + "T15:00:00Z",
+        }],
+        breakfast: null,
+      });
+    }
+  }
   const page = await host.newPage(),
     errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(origin + "/host/");
   await expect(page.locator(".code-row")).toHaveCount(2);
+  const todayLabel = page.locator(".code-date-controls").getByText("Today", { exact: true });
+  await expect(todayLabel).toBeVisible();
   const goToToday = page.getByRole("button", {
     name: "Go to today",
     exact: true,
   });
   await expect(goToToday).toHaveCount(0);
+  const currentList = page.locator("[data-day]:not([inert])");
+  const originalDay = await currentList.getAttribute("data-day");
+  for (const direction of ["left", "right"] as const) {
+    await swipeDay(page, direction, async () => {
+      const preview = page.locator("[data-day][inert] .code-list");
+      await expect(currentList).toBeInViewport();
+      const third = preview.locator(".code-row").nth(2);
+      await expect(third).toBeInViewport({ ratio: 0.35 });
+      if (direction === "left") await expect(preview).toContainText("Leaving today");
+    });
+    await expect(page.locator("[data-day][inert] .code-list")).toHaveCount(0);
+    await expect(currentList).toHaveAttribute("data-day", originalDay!);
+  }
   await swipeDay(page, "left");
   await expect(goToToday).toBeVisible();
+  await expect(todayLabel).toHaveCount(0);
   await swipeDay(page, "right");
+  await expect(todayLabel).toBeVisible();
   await expect(goToToday).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "New code", exact: true }),
@@ -446,8 +480,10 @@ try {
   await expect(page.getByLabel("Guest name / label")).toHaveValue("Elena Rossi");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await more.click();
-  page.once("dialog", (dialog) => dialog.accept());
   await actions.getByRole("button", { name: "Revoke", exact: true }).click();
+  const revokeDialog = page.getByRole("dialog", { name: "Revoke this guest link immediately?" });
+  await expect(revokeDialog).toContainText("Elena Rossi");
+  await revokeDialog.getByRole("button", { name: "Revoke", exact: true }).click();
   await expect(more).toHaveCount(0);
   expect((await api("codes")).find((c: any) => c.id === first.id).revoked).toBe(true);
   expect(deviceCalls).toBe(1);

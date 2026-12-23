@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 
-export async function swipeDay(page: Page, direction: "left" | "right") {
-  await page.waitForFunction(() => document.elementFromPoint(260, 380)?.closest("main") != null);
+export async function swipeDay(
+  page: Page,
+  direction: "left" | "right",
+  peek?: () => Promise<void>,
+) {
+  await page.waitForFunction(
+    () => document.elementFromPoint(260, 380)?.closest("main") != null,
+  );
   const session = await page.context().newCDPSession(page);
   try {
     const start = direction === "left" ? 260 : 60;
@@ -12,7 +18,11 @@ export async function swipeDay(page: Page, direction: "left" | "right") {
         touchPoints: [{ x: start + i * step, y: 380 }],
       });
     }
-    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    if (peek) await peek();
+    await session.send("Input.dispatchTouchEvent", {
+      type: peek ? "touchCancel" : "touchEnd",
+      touchPoints: [],
+    });
   } finally {
     await session.detach();
   }
