@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "channel": "latest",
-  "publishedAt": "2026-12-23T14:53:32.547Z",
+  "publishedAt": "2026-12-23T16:02:23.032Z",
   "build": {
-    "id": "51360549782-1",
-    "version": "v0.6.0",
-    "commit": "c9bdeb3c3d86921b1941083334ccbb2b733fbe8f",
-    "builtAt": "2026-12-23T14:50:28Z",
+    "id": "51375250058-1",
+    "version": "v0.7.0",
+    "commit": "250192802ffa98c1e09edecb6c65406287f6616f",
+    "builtAt": "2026-12-23T15:58:39Z",
     "image": "alexmatter/guestin",
     "repository": "AlexMatter1512/Guestin"
   },
-  "digest": "sha256:0332171933df958c2a2eccf0fd962a3ff7b9bb945a7f33658395b8f3ed52f28b"
+  "digest": "sha256:978acfcff8e44d094c7af377a38ce2dfec527fb85cfc77b9fa130cd2a3e3d799"
 }
