@@ -36,9 +36,6 @@ test("host edits are shared with guest and café views and reset on reload", asy
   await revealDemo(page);
   const frame = page.frameLocator("iframe");
   await frame.getByRole("button", { name: "Create access code", exact: true }).click();
-  await frame
-    .getByRole("button", { name: "Create access code Choose doors and share a guest link" })
-    .click();
   await frame.getByLabel("Guest name / label").fill("Shared memory guest");
   await frame.getByRole("button", { name: "Save access code", exact: true }).click();
   await expect(frame.getByRole("link", { name: "Visit guest page", exact: true })).toBeVisible();
@@ -58,8 +55,8 @@ test("host edits are shared with guest and café views and reset on reload", asy
   await expect(frame.getByText("Main entrance door", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Host view Create/ }).click();
   await revealDemo(page);
-  await frame.getByRole("button", { name: "Settings", exact: true }).click();
-  await frame.getByRole("button", { name: /Breakfast.*Breakfast page/ }).click();
+  await frame.getByRole("button", { name: "Other", exact: true }).click();
+  await frame.getByRole("button", { name: "Breakfasts", exact: true }).click();
   const [breakfast] = await Promise.all([
     page.context().waitForEvent("page"),
     frame.getByRole("link", { name: "Open breakfast page", exact: true }).click(),
