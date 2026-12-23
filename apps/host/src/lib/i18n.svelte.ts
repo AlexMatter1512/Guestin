@@ -469,8 +469,17 @@ const italian: Record<string, string> = {
     "Working…": "Operazione in corso…",
     owner: "proprietario",
     staff: "collaboratore",
-    "Your unfinished draft has been restored.":
-      "La bozza non completata è stata ripristinata.",
+    "Same name": "Stesso nome",
+    "Same doors": "Stesse porte",
+    "Access code conflict": "Conflitto tra codici di accesso",
+    "Multiple access codes conflict.": "Più codici di accesso sono in conflitto.",
+    "Identical access code": "Codice di accesso identico",
+    "View codes on": "Vedi codici del",
+    "View staff codes": "Vedi codici staff",
+    "Save anyway": "Salva comunque",
+    "Create anyway": "Crea comunque",
+    "Reconnect to open your workspace.":
+      "Riconnettiti per aprire il tuo spazio di lavoro.",
     "Access code saved. The guest link is ready to share.":
       "Codice di accesso salvato. Il link ospite è pronto da condividere.",
     "Door saved.": "Porta salvata.",

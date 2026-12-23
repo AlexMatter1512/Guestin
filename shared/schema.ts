@@ -57,6 +57,41 @@ export const propertySchema = z.object({
     .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
     .default("11:00"),
 });
+const webhookConfig = z.record(z.string(), z.string());
+const namedConfigs = z
+  .strictObject({
+    active: z.number().int().nonnegative(),
+    profiles: z
+      .array(
+        z.strictObject({
+          name: z.string().trim().min(1).max(100),
+          config: webhookConfig,
+        }),
+      )
+      .min(1),
+  })
+  .refine(
+    ({ active, profiles }) => active < profiles.length,
+    "Select an active configuration",
+  )
+  .refine(
+    ({ profiles }) =>
+      new Set(profiles.map((p) => p.name.toLowerCase())).size ===
+      profiles.length,
+    "Configuration names must be unique",
+  );
+export type NamedConfigs = z.infer<typeof namedConfigs>;
+export type DoorConfig = NamedConfigs | Record<string, string>;
+
+function isNamedConfig(config: DoorConfig): config is NamedConfigs {
+  return Array.isArray(config.profiles);
+}
+
+export function doorConfigurations(config: DoorConfig): NamedConfigs {
+  if (isNamedConfig(config)) return config;
+  return { active: 0, profiles: [{ name: "Default", config }] };
+}
+
 export const doorSchema = z.object({
   propertyId: z.string(),
   name: z.string().min(1),
@@ -83,7 +118,7 @@ export const doorSchema = z.object({
   common: z.boolean().default(false),
   singleUse: z.boolean().default(false),
   integration: z.enum(["none", "webhook"]),
-  config: z.record(z.string(), z.string()),
+  config: z.union([namedConfigs, webhookConfig]),
   translations: z.record(z.string(), z.string()).default({}),
 });
 export const grantSchema = z

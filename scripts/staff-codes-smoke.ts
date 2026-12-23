@@ -156,6 +156,24 @@ try {
 
   await page.goto(origin + "/host/#/codes");
   await expect(page.locator(".code-row")).toHaveCount(2);
+  await page.locator('[data-tour="new-code"]').click();
+  await page.getByRole("dialog").getByRole("button", { name: /Create access code/ }).click();
+  await page.getByLabel("Guest name / label").fill("Guest active");
+  const warning = page.getByRole("dialog", { name: "Access code conflict" });
+  await saveForm();
+  await expect(warning).toContainText("Same name");
+  await expect(warning).toContainText("Created by Owner");
+  await expect(warning).not.toContainText("Entrance");
+  await warning.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByLabel("Guest name / label")).toBeVisible();
+  await saveForm();
+  await warning.getByRole("button", { name: /View codes on/ }).click();
+  await expect(page.locator(".code-row")).toHaveCount(2);
+  await page.goBack();
+  await expect(page.getByLabel("Guest name / label")).toHaveValue("Guest active");
+  await page.reload();
+  await expect(page).toHaveURL(origin + "/host/#/codes");
+  await expect(page.locator(".code-row")).toHaveCount(2);
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page
     .getByRole("combobox", { name: "Status", exact: true })
@@ -211,7 +229,7 @@ try {
   await expect(timeline.locator(".timeline-event")).toHaveCount(2);
   await expect(
     timeline.getByRole("link", { name: "View all", exact: true }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   await expect(timeline).toContainText("Door opened · Entrance");
   await expect(timeline).toContainText("Access code created");
   await expect(recap.getByText("Manage access", { exact: true })).toHaveCount(
@@ -261,14 +279,14 @@ try {
         cleaner.id,
         "code.updated",
         "Fixture update",
-        new Date(Date.now() - i * 1000).toISOString(),
+        new Date(Date.now() - (i + 1) * 86400000).toISOString(),
       );
   };
   const viewAll = timeline.getByRole("link", { name: "View all", exact: true });
   insertActivity(7);
   await page.reload();
   await expect(timeline.locator(".timeline-event")).toHaveCount(10);
-  await expect(viewAll).toHaveCount(0);
+  await expect(viewAll).toBeVisible();
   insertActivity(1);
   await page.reload();
   await expect(timeline.locator(".timeline-event")).toHaveCount(10);
@@ -289,6 +307,13 @@ try {
     .getByRole("button", { name: "Load older events", exact: true })
     .click();
   await expect(fullActivity.locator(".timeline-event")).toHaveCount(26);
+  const days = fullActivity.locator("details");
+  await expect(fullActivity.locator("details[open]")).toHaveCount(1);
+  await expect(days.first()).toHaveAttribute("open", "");
+  await days.nth(1).locator("summary").click();
+  await expect(days.nth(1).locator(".timeline-event").first()).toBeVisible();
+  await days.nth(1).locator("summary").click();
+  await expect(days.nth(1).locator(".timeline-event").first()).toBeHidden();
   await expect(
     fullActivity.getByRole("button", {
       name: "Load older events",
@@ -348,7 +373,7 @@ try {
   await expect(
     page.getByRole("switch", { name: "Staff access code", exact: true }),
   ).toBeChecked();
-  const validityFields = page.getByRole("textbox", {
+  const validityFields = page.getByRole("button", {
     name: /^Valid (from|until)$/,
   });
   await expect(validityFields).toHaveCount(0);

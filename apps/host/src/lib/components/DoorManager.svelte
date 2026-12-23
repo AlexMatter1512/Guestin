@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { webhookMethods, webhookPreset } from "../../../../../shared/webhook";
+  import {
+    doorConfigurations,
+    type DoorConfig,
+  } from "../../../../../shared/schema";
+  import {
+    webhookMethods,
+    webhookPreset,
+    webhookRequest,
+  } from "../../../../../shared/webhook";
   import DoorConfiguration from "$lib/components/DoorConfiguration.svelte";
   import KeyValueEditor from "$lib/components/KeyValueEditor.svelte";
   import {
@@ -7,7 +15,6 @@
     splitWebhookURL,
     joinWebhookURL,
     headerPairsJSON,
-    type KeyValuePair,
   } from "../../../../../shared/key-value";
   import FeedbackToast from "$lib/components/FeedbackToast.svelte";
   import { flip } from "svelte/animate";
@@ -103,13 +110,67 @@
     primaryPhotoId: null as string | null,
     order: 0,
   });
-  let webhook = $state(""),
-    webhookMethod = $state(""),
-    webhookHeaders = $state<KeyValuePair[]>([emptyPair()]),
-    webhookQuery = $state<KeyValuePair[]>([emptyPair()]),
-    webhookBody = $state(""),
-    webhookResponse = $state(""),
-    preset = $state("custom");
+  function requestFields(config: Record<string, string>) {
+    const { url, query } = splitWebhookURL(config.url ?? "");
+    const headers = Object.entries(JSON.parse(config.headers || "{}")).map(
+      ([key, value]) => ({ key, value: String(value) }),
+    );
+    return {
+      url,
+      query: query.length ? query : [emptyPair()],
+      method: config.method || "",
+      headers: headers.length ? headers : [emptyPair()],
+      body: config.body || "",
+      response: config.response_mode || "",
+    };
+  }
+  function newProfile(name: string, original: Record<string, string> = {}) {
+    return {
+      name,
+      original,
+      preset: "custom",
+      fields: requestFields(original),
+    };
+  }
+  let profiles = $state([newProfile("Default")]);
+  let selected = $state(0);
+  let active = $state(0);
+  let loadingConfig = $state(false);
+  let originalConfig = "";
+  const profile = $derived(profiles[selected]);
+  const fields = $derived(profile.fields);
+  function loadConfig(config: DoorConfig) {
+    const saved = doorConfigurations(config);
+    profiles = saved.profiles.map((item) => newProfile(item.name, item.config));
+    active = selected = saved.active;
+    originalConfig = JSON.stringify({ active, profiles });
+    loadingConfig = false;
+  }
+  function addProfile() {
+    profiles.push(newProfile(""));
+    selected = profiles.length - 1;
+  }
+  function removeProfile() {
+    if (
+      profiles.length > 1 &&
+      !confirm(
+        l(
+          "Delete this configuration when you save the door?",
+          "Eliminare questa configurazione al salvataggio della porta?",
+        ),
+      )
+    )
+      return;
+    if (profiles.length === 1) {
+      draft.integration = "none";
+      profiles = [newProfile("Default")];
+    } else {
+      profiles.splice(selected, 1);
+      if (active > selected) active--;
+      else if (active === selected) active = 0;
+      selected = active;
+    }
+  }
   const reducedMotion = new MediaQuery("(prefers-reduced-motion: reduce)");
   let gestureOrder: string[] | null = null;
   let pointerId: number | null = null;
@@ -176,18 +237,20 @@
         primaryPhotoId: source?.primaryPhotoId ?? null,
         order: source?.order ?? localDoors.length,
       };
-      webhook = "";
-      webhookMethod = "";
-      webhookHeaders = [emptyPair()];
-      webhookQuery = [emptyPair()];
-      webhookBody = "";
-      webhookResponse = "";
-      preset = "custom";
+      profiles = [newProfile("Default")];
+      active = selected = 0;
+      originalConfig = "";
+      loadingConfig = !!editId && owner;
       error = "";
       message = "";
       loadedKey = key;
     }
-    if (!editor) loadedKey = "";
+    if (!editor && loadedKey) {
+      loadedKey = "";
+      profiles = [newProfile("Default")];
+      active = selected = 0;
+      originalConfig = "";
+    }
   });
   async function run(fn: () => Promise<void>) {
     if (pending) return;
@@ -221,36 +284,69 @@
     error = "";
   }
   function applyPreset(value: string) {
-    preset = value;
-    const config = webhookPreset(value);
-    const request = splitWebhookURL(config.url);
-    webhook = request.url;
-    webhookQuery = request.query.length ? request.query : [emptyPair()];
-    webhookMethod = config.method;
-    webhookHeaders = Object.entries(JSON.parse(config.headers || "{}")).map(
-      ([key, value]) => ({ key, value: String(value) }),
-    );
-    if (!webhookHeaders.length) webhookHeaders = [emptyPair()];
-    webhookBody = config.body || "";
-    webhookResponse = config.response_mode;
+    profile.preset = value;
+    profile.fields = requestFields(webhookPreset(value));
+  }
+  function deviceConfig(): DoorConfig {
+    if (draft.integration === "none") return {};
+    if (
+      originalConfig === JSON.stringify({ active, profiles }) &&
+      profiles[0].original.url
+    )
+      return {};
+    const names = new Set<string>();
+    const requests = profiles.map((item, index) => {
+      const name = item.name.trim();
+      if (!name || names.has(name.toLowerCase())) {
+        selected = index;
+        throw Error(
+          l(
+            "Give each configuration a unique name.",
+            "Assegna un nome univoco a ogni configurazione.",
+          ),
+        );
+      }
+      names.add(name.toLowerCase());
+      const f = item.fields;
+      // Preserve signed query strings and legacy headers on untouched requests.
+      if (
+        item.original.url &&
+        JSON.stringify(f) === JSON.stringify(requestFields(item.original))
+      )
+        return { name, config: item.original };
+      try {
+        const config = {
+          url: joinWebhookURL(f.url, f.query),
+          method: f.method || "GET",
+          headers: headerPairsJSON(f.headers),
+          body: f.body,
+          response_mode: f.response || "http",
+        };
+        webhookRequest(config);
+        return { name, config };
+      } catch (reason) {
+        selected = index;
+        throw Error(name + " · " + (reason as Error).message);
+      }
+    });
+    if (requests.length === 1 && requests[0].name === "Default")
+      return requests[0].config;
+    return { active, profiles: requests };
   }
   async function save() {
-    const config =
-      draft.integration === "webhook" &&
-      (webhook ||
-        webhookMethod ||
-        webhookHeaders.some((row) => row.key || row.value) ||
-        webhookQuery.some((row) => row.key || row.value) ||
-        webhookBody ||
-        webhookResponse)
-        ? {
-            url: joinWebhookURL(webhook, webhookQuery),
-            method: webhookMethod || "GET",
-            headers: headerPairsJSON(webhookHeaders),
-            body: webhookBody,
-            response_mode: webhookResponse || "http",
-          }
-        : {};
+    if (loadingConfig) return;
+    if (
+      draft.integration === "none" &&
+      doors.find((d) => d.id === editId)?.integration === "webhook" &&
+      !confirm(
+        l(
+          "Disconnect this door and delete its saved configurations?",
+          "Disconnettere la porta ed eliminare le configurazioni salvate?",
+        ),
+      )
+    )
+      return;
+    const config = deviceConfig();
     const saved = await api(
       "doors" + (editId ? "/" + editId : ""),
       { ...draft, propertyId, config },
@@ -458,10 +554,7 @@
       <CircleAlert size={16} />
       <Alert.Title
         >{result.status === "accepted"
-          ? l(
-              "Door opened",
-              "Porta aperta",
-            )
+          ? l("Door opened", "Porta aperta")
           : result.status === "failed"
             ? l("Device request failed", "Richiesta al dispositivo fallita")
             : l(
@@ -687,7 +780,7 @@
           >
           <Card.Content class="space-y-5">
             {#if owner && editId}
-              <DoorConfiguration doorId={editId} {api} />
+              <DoorConfiguration doorId={editId} {api} onloaded={loadConfig} />
             {/if}
             <div class="space-y-2">
               <Label for="door-integration">{t("Integration")}</Label
@@ -705,14 +798,80 @@
                 ></NativeSelect.Root
               >
             </div>
-            {#if draft.integration === "webhook"}
+            {#if draft.integration === "webhook" && !loadingConfig}
+              <div class="space-y-3 rounded-lg border p-3">
+                <Label for="door-profile"
+                  >{l("Configuration", "Configurazione")}</Label
+                >
+                <NativeSelect.Root
+                  id="door-profile"
+                  class="w-full"
+                  value={String(selected)}
+                  onchange={(event) =>
+                    (selected = Number(event.currentTarget.value))}
+                >
+                  {#each profiles as item, index (item)}
+                    <NativeSelect.Option value={String(index)}>
+                      {item.name ||
+                        l(
+                          "New configuration",
+                          "Nuova configurazione",
+                        )}{index === active ? l(" · Active", " · Attiva") : ""}
+                    </NativeSelect.Option>
+                  {/each}
+                </NativeSelect.Root>
+                <div class="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onclick={addProfile}>
+                    <Plus size={16} />{l(
+                      "Add configuration",
+                      "Aggiungi configurazione",
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    class="text-destructive"
+                    onclick={removeProfile}
+                  >
+                    {l("Delete configuration", "Elimina configurazione")}
+                  </Button>
+                </div>
+                <Label for="door-profile-name"
+                  >{l("Configuration name", "Nome configurazione")}</Label
+                >
+                <Input
+                  id="door-profile-name"
+                  bind:value={profile.name}
+                  required
+                  maxlength={100}
+                />
+                {#if selected !== active}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onclick={() => (active = selected)}
+                  >
+                    {l("Make active", "Rendi attiva")}
+                  </Button>
+                {/if}
+                <p class="text-sm text-muted-foreground">
+                  {l(
+                    "Opening this door uses",
+                    "Per aprire questa porta si usa",
+                  )} <strong class="break-all">{profiles[active].name}</strong>.
+                  {l(
+                    "Save the door to apply changes.",
+                    "Salva la porta per applicare le modifiche.",
+                  )}
+                </p>
+              </div>
               <div class="space-y-2">
                 <Label for="door-webhook-preset"
                   >{l("Webhook preset", "Modello webhook")}</Label
                 >
                 <NativeSelect.Root
                   id="door-webhook-preset"
-                  value={preset}
+                  value={profile.preset}
                   onchange={(event) => applyPreset(event.currentTarget.value)}
                   class="w-full"
                 >
@@ -743,25 +902,25 @@
                   id="door-webhook"
                   type="url"
                   placeholder="https://example.com/unlock"
-                  bind:value={webhook}
+                  bind:value={fields.url}
                   onblur={() => {
-                    if (webhook.includes("?")) {
-                      const request = splitWebhookURL(webhook);
-                      if (request.url !== webhook) {
-                        webhook = request.url;
-                        webhookQuery = request.query.length
+                    if (fields.url.includes("?")) {
+                      const request = splitWebhookURL(fields.url);
+                      if (request.url !== fields.url) {
+                        fields.url = request.url;
+                        fields.query = request.query.length
                           ? request.query
                           : [emptyPair()];
                       }
                     }
                   }}
                   autocomplete="off"
-                  required={!editId}
+                  required
                 />
               </div>
               <KeyValueEditor
                 label={l("Query parameters", "Parametri query")}
-                bind:rows={webhookQuery}
+                bind:rows={fields.query}
               />
               <div class="space-y-2">
                 <Label for="door-webhook-method"
@@ -769,7 +928,7 @@
                 >
                 <NativeSelect.Root
                   id="door-webhook-method"
-                  bind:value={webhookMethod}
+                  bind:value={fields.method}
                   class="w-full"
                 >
                   <NativeSelect.Option value=""
@@ -785,7 +944,7 @@
               </div>
               <KeyValueEditor
                 label={l("Headers", "Header")}
-                bind:rows={webhookHeaders}
+                bind:rows={fields.headers}
               />
               <div class="space-y-2">
                 <Label for="door-webhook-body"
@@ -793,7 +952,7 @@
                 >
                 <Textarea
                   id="door-webhook-body"
-                  bind:value={webhookBody}
+                  bind:value={fields.body}
                   autocomplete="off"
                 />
                 <p class="text-sm text-muted-foreground">
@@ -809,7 +968,7 @@
                 >
                 <NativeSelect.Root
                   id="door-webhook-response"
-                  bind:value={webhookResponse}
+                  bind:value={fields.response}
                   class="w-full"
                 >
                   <NativeSelect.Option value=""
@@ -828,8 +987,8 @@
               </div>
               <p class="text-sm text-muted-foreground">
                 {l(
-                  "A successful response confirms request acceptance, not the physical door state. When editing, leave all webhook fields empty to keep the saved request; to replace it, enter the complete configuration including the URL.",
-                  "Una risposta positiva conferma l’accettazione della richiesta, non lo stato fisico della porta. In modifica, lascia tutti i campi webhook vuoti per mantenere la richiesta salvata; per sostituirla, inserisci la configurazione completa incluso l’URL.",
+                  "A successful response confirms request acceptance, not the physical door state.",
+                  "Una risposta positiva conferma l’accettazione della richiesta, non lo stato fisico della porta.",
                 )}
               </p>
             {/if}
@@ -839,11 +998,7 @@
                     "This is an example door. You will add a device connector later. No unlock request can be sent until it is connected.",
                   )}</Alert.Description
                 ></Alert.Root
-              >{:else if editId}<p class="text-sm text-muted-foreground">
-                {t(
-                  "Leave credentials empty when editing to keep existing values.",
-                )}
-              </p>{/if}
+              >{/if}
           </Card.Content>
         </Card.Root>
         <Card.Root>
@@ -972,7 +1127,9 @@
             disabled={pending}
             onclick={back}>{t("Cancel")}</Button
           >
-          <Button type="submit" disabled={pending || !propertyId}
+          <Button
+            type="submit"
+            disabled={pending || loadingConfig || !propertyId}
             >{t("Save door")}</Button
           >
         </div>

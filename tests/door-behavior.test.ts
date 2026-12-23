@@ -7,6 +7,7 @@ import { notificationText } from "../shared/notifications";
 async function fixture() {
   const db = openDatabase(":memory:");
   let calls = 0;
+  const requests: Record<string, string>[] = [];
   for (const role of ["owner", "collaborator"]) {
     db.query("INSERT INTO users VALUES(?,?,?,?,?)").run(
       role,
@@ -27,7 +28,8 @@ async function fixture() {
     origin,
     key: "a".repeat(64),
     setupToken: "unused",
-    device: async () => {
+    device: async (_, config) => {
+      requests.push(config);
       calls++;
       return { status: "accepted", detail: "Fixture accepted" };
     },
@@ -107,6 +109,7 @@ async function fixture() {
     open,
     events,
     calls: () => calls,
+    requests,
   };
 }
 
@@ -307,6 +310,57 @@ test("missing, forged, expired and deleted host sessions neither attribute nor b
     for (const row of events)
       expect(JSON.parse(row.data).actor).toBeUndefined();
     expect(f.calls()).toBe(4);
+  } finally {
+    f.db.close();
+  }
+});
+
+test("named webhooks are private, validated as a set and dispatch only the active request", async () => {
+  const f = await fixture();
+  try {
+    const path = "doors/" + f.door.id;
+    const second = { url: "https://example.test/second?key=private" };
+    const profiles = [
+      { name: "Primary", config: f.config },
+      { name: "Backup", config: second },
+    ];
+    const update = (config: unknown) =>
+      f.req(path, { config }, { method: "PUT" });
+    expect((await update({ active: 1, profiles })).r.status).toBe(200);
+    expect((await update({})).r.status).toBe(200);
+    expect((await update({ active: 2, profiles })).r.status).toBe(400);
+    expect(
+      (
+        await update({
+          active: 0,
+          profiles: [profiles[0], { name: " primary ", config: second }],
+        })
+      ).r.status,
+    ).toBe(400);
+    expect(
+      (
+        await update({
+          active: 0,
+          profiles: [profiles[0], { name: "Broken", config: { url: "bad" } }],
+        })
+      ).r.status,
+    ).toBe(400);
+    expect((await f.req(path + "/config")).data.config).toEqual({
+      active: 1,
+      profiles,
+    });
+    expect(JSON.stringify((await f.req("doors")).data)).not.toContain("Backup");
+    expect(
+      (await f.req(path + "/config", undefined, { role: "collaborator" })).r
+        .status,
+    ).toBe(403);
+    await f.open("owner");
+    expect(f.requests).toEqual([second]);
+    expect(
+      (await update({ active: 0, profiles: [profiles[0]] })).r.status,
+    ).toBe(200);
+    await f.req(path + "/test", { confirm: true }, { id: crypto.randomUUID() });
+    expect(f.requests).toEqual([second, f.config]);
   } finally {
     f.db.close();
   }

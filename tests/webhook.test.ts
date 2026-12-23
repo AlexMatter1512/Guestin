@@ -1,3 +1,4 @@
+import { doorConfigurations } from "../shared/schema";
 import { afterEach, expect, test } from "bun:test";
 import { openDevice } from "../server/devices";
 import { createApp } from "../server/app";
@@ -399,7 +400,8 @@ test("legacy backup imports and presets produce canonical webhook doors", () => 
     };
     restoreRecords(target, key, oldBackup, (kind, config) => {
       expect(kind).toBe("webhook");
-      webhookRequest(config);
+      for (const profile of doorConfigurations(config).profiles)
+        webhookRequest(profile.config);
     });
     for (const d of backup.doors) {
       const stored = target

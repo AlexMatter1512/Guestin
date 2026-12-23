@@ -188,6 +188,36 @@ try {
     path: join(directory, "door-notifications-mobile.png"),
     fullPage: true,
   });
+  const editor = origin + "/host/#/doors/" + door.id + "/edit";
+  const profileName = page.getByLabel("Configuration name", { exact: true });
+  const saveDoor = page.getByRole("button", { name: "Save door", exact: true });
+  await page.goto(editor);
+  await expect(profileName).toHaveValue("Default");
+  await profileName.fill("Relay");
+  await page.getByRole("button", { name: "Add configuration" }).click();
+  await profileName.fill("Second relay");
+  await page.getByLabel("Webhook URL", { exact: true }).fill("https://example.test/second");
+  await page.getByRole("button", { name: "Make active" }).click();
+  await saveDoor.click();
+  await expect(page.locator(".door-row")).toHaveCount(1);
+  const stored = (await api(`doors/${door.id}/config`)).config;
+  expect(stored.active).toBe(1);
+  expect(stored.profiles[0]).toEqual({ name: "Relay", config });
+  await page.goto(editor);
+  await expect(profileName).toHaveValue("Second relay");
+  await profileName.fill("Renamed");
+  await page.locator("#door-profile").selectOption("0");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete configuration" }).click();
+  await expect(profileName).toHaveValue("Renamed");
+  await saveDoor.click();
+  await expect(page.locator(".door-row")).toHaveCount(1);
+  const updatedConfig = (await api(`doors/${door.id}/config`)).config;
+  expect(updatedConfig.active).toBe(0);
+  expect(updatedConfig.profiles).toHaveLength(1);
+  expect(updatedConfig.profiles[0].name).toBe("Renamed");
+  expect(updatedConfig.profiles[0].config.url).toBe("https://example.test/second");
+  expect(calls).toBe(2);
   expect(errors).toEqual([]);
   console.log(`Door behavior UI passed. Screenshots: ${directory}`);
 } finally {

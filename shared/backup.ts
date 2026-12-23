@@ -1,6 +1,11 @@
 import { normalizeDoorInput } from "./webhook";
 import { z } from "zod";
-import { propertySchema, doorSchema, codeSchema } from "./schema";
+import {
+  propertySchema,
+  doorSchema,
+  codeSchema,
+  type DoorConfig,
+} from "./schema";
 import { accessCodeChangesSchema } from "./access-code-changes";
 export const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
 const id = z.uuid();
@@ -80,7 +85,7 @@ export const backupSchema = z
                 photos: true,
                 primaryPhotoId: true,
               }),
-            config: z.record(z.string(), z.string()),
+            config: doorSchema.shape.config,
           })
           .transform(({ id, data, config }, ctx) => {
             let converted;
@@ -99,7 +104,7 @@ export const backupSchema = z
                 ...data,
                 integration: converted.integration as "none" | "webhook",
               },
-              config: converted.config as Record<string, string>,
+              config: converted.config as DoorConfig,
             };
           }),
       )

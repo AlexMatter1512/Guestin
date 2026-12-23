@@ -18,7 +18,7 @@ export const doorTransferSchema = z
         z.object({
           id: z.uuid(),
           data: doorSchema.omit({ config: true }),
-          config: z.record(z.string(), z.string()),
+          config: doorSchema.shape.config,
         }),
       )
       .max(100000),

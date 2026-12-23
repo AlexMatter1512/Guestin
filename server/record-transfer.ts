@@ -1,3 +1,4 @@
+import type { DoorConfig } from "../shared/schema";
 import type { DB } from "./db";
 import { z } from "zod";
 import { MAX_BACKUP_BYTES, backupSchema } from "../shared/backup";
@@ -87,7 +88,7 @@ export function importRecordList(
   propertyId: string,
   input: unknown,
   mode: "append" | "replace",
-  validateDevice: (kind: string, config: Record<string, string>) => void,
+  validateDevice: (kind: string, config: DoorConfig) => void,
   validatePhotos: (data: any) => void,
 ) {
   property(db, propertyId);
@@ -257,7 +258,7 @@ export function recordTransferRoutes(
   db: DB,
   key: string,
   owner: (c: any) => void,
-  validateDevice: (kind: string, config: Record<string, string>) => void,
+  validateDevice: (kind: string, config: DoorConfig) => void,
   validatePhotos: (data: any) => void,
 ) {
   for (const kind of ["doors", "codes"] as const) {

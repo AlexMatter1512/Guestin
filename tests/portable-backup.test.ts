@@ -450,3 +450,34 @@ test("malformed, inconsistent or colliding JSON restores fail atomically and req
     target.db.close();
   }
 });
+
+test("named webhook configurations survive export and restore across keys", async () => {
+  const from = await host("a".repeat(64), "Source owner");
+  const target = await host("b".repeat(64), "Restore owner");
+  try {
+    const property = (await from.req("properties", { name: "House", timezone: "UTC" })).data;
+    const config = {
+      active: 1,
+      profiles: [
+        { name: "Main", config: { url: "https://example.test/first" } },
+        { name: "Backup", config: { url: "https://example.test/second" } },
+      ],
+    };
+    const door = (await from.req("doors", {
+      propertyId: property.id, name: "Suite", integration: "webhook", config,
+    })).data;
+    const backup = await from.req("admin/export");
+    expect(backup.r.status).toBe(200);
+    expect(backup.data.doors[0].config).toEqual(config);
+    const result = await target.req("admin/import", {
+      confirmation: "RESTORE",
+      backup: backup.data,
+    });
+    expect(result.r.status).toBe(200);
+    expect((await target.req(`doors/${door.id}/config`)).data.config).toEqual(config);
+    expect(target.calls()).toBe(0);
+  } finally {
+    from.db.close();
+    target.db.close();
+  }
+});

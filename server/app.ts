@@ -62,6 +62,8 @@ import {
   STAFF_ACCESS_START,
   STAFF_ACCESS_END,
   doorSchema,
+  doorConfigurations,
+  type DoorConfig,
   propertySchema,
   guestLinksSchema,
   defaultTemplates,
@@ -106,11 +108,12 @@ export function createApp(
   const invalidAlerts = invalidLinkBudget();
   const reads = notificationReads(db);
   const adapter = config.device ?? openDevice;
-  const device: DeviceAdapter = async (kind, credentials) => {
+  const device = async (kind: string, credentials: DoorConfig) => {
     const started = performance.now();
     log("info", "device.action_started", { provider: kind });
     try {
-      const result = await adapter(kind, credentials);
+      const { active, profiles } = doorConfigurations(credentials);
+      const result = await adapter(kind, profiles[active].config);
       log(
         result.status === "accepted" ? "info" : "warn",
         "device.action_completed",
@@ -1466,12 +1469,13 @@ export function createApp(
       fail("Invalid webhook configuration");
     }
   }
-  function validateDevice(kind: string, s: any) {
+  function validateDevice(kind: string, s: DoorConfig) {
     if (kind === "none" && Object.keys(s).length)
       fail("An unconnected door must not contain device credentials");
     if (kind === "webhook") {
       try {
-        webhookRequest(s);
+        for (const profile of doorConfigurations(s).profiles)
+          webhookRequest(profile.config);
       } catch {
         fail("Invalid webhook configuration");
       }

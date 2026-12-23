@@ -23,6 +23,7 @@
   import { toast } from "svelte-sonner";
   import { connectLive } from "$lib/live";
   import { flip } from "svelte/animate";
+  import { codeDates, codesOnDay, propertyDay, codeConflicts } from "$lib/code-dates";
   import AccessCalendar from "$lib/components/AccessCalendar.svelte";
   import { Switch } from "$lib/components/ui/switch";
   import GuestPageSettings from "$lib/components/GuestPageSettings.svelte";
@@ -91,6 +92,7 @@
   import NotificationHistory from "$lib/components/NotificationHistory.svelte";
   import { connectorProviders, matchesKind } from "$lib/connector-providers";
   import ConnectorManager from "$lib/components/ConnectorManager.svelte";
+  import * as Dialog from "$lib/components/ui/dialog";
   import Modal from "$lib/components/Modal.svelte";
   import CodeRowActions from "$lib/components/CodeRowActions.svelte";
   import HeadingRecordActions from "$lib/components/HeadingRecordActions.svelte";
@@ -191,8 +193,6 @@
     );
     deleteTarget = null;
     if (self) {
-      hostStorage.removeItem("guestin.draft." + deletingUserId);
-      hostStorage.removeItem("guestin.draft.lastUser");
       resetAccountUI();
       user = null;
       csrf = "";
@@ -200,10 +200,9 @@
       return;
     }
     if (deleteKind === "codes") {
+      hasDraft = false;
       editing = false;
       editId = "";
-      hostStorage.removeItem("guestin.draft." + user.id);
-      hostStorage.removeItem("guestin.draft.editId." + user.id);
     }
     detailCodeId = "";
     codeActivity = false;
@@ -556,14 +555,12 @@
     propertyForm = true;
   }
   function shiftDay(delta: number) {
-    const current = codeDate || dayAt(new Date().toISOString(), propertyId);
+    const current = codeDate || dayAt(new Date().toISOString());
     codeDate = new Date(Date.parse(current + "T12:00:00Z") + delta * 86400000)
       .toISOString()
       .slice(0, 10);
   }
   function signedOut() {
-    hostStorage.removeItem("guestin.draft." + user.id);
-    hostStorage.removeItem("guestin.draft.lastUser");
     resetAccountUI();
     user = null;
     csrf = "";
@@ -673,14 +670,6 @@
       return "Expired";
     return "No available doors";
   }
-  function dayAt(iso: string, id: string) {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: properties.find((p) => p.id === id)?.timezone ?? "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(iso));
-  }
   function formatInstant(iso: string, id: string) {
     return formatDisplayDateTime(
       iso,
@@ -688,6 +677,10 @@
     );
   }
   function applyPreferences() {
+    hostStorage.removeItem("guestin.draft." + user.id);
+    hostStorage.removeItem("guestin.draft.editId." + user.id);
+    hostStorage.removeItem("guestin.draft.lastUser");
+    hostStorage.removeItem("guestin.draft.timezone");
     if (user.preferences?.language)
       setHostLocale(user.id, user.preferences.language);
     else restoreHostLocale(user.id);
@@ -731,6 +724,7 @@
     await preferences({ language: locale });
   }
   function readRoute() {
+    collision = null;
     const recovery = location.hash.match(
       /^#\/(reset-password|verify-email)\/([A-Za-z0-9_-]+)$/,
     );
@@ -751,12 +745,8 @@
       "Other",
     ].find((n) => n.toLowerCase() === destination);
     if (!found) return;
-    const savedDraft = user && hostStorage.getItem("guestin.draft." + user.id);
-    const savedEditId =
-      user && hostStorage.getItem("guestin.draft.editId." + user.id);
     const canRestore =
-      savedDraft &&
-      (id === "new" ? !savedEditId : action === "edit" && savedEditId === id);
+      hasDraft && (id === "new" ? !editId : action === "edit" && editId === id);
     tab = found;
     choosingFavourite = false;
     if (found === "Codes" && id === "staff" && !staffCodes) setStaffCodes(true);
@@ -782,7 +772,6 @@
     quickCreate = false;
     if (found === "Codes" && id === "new") {
       if (canRestore) {
-        draft = JSON.parse(savedDraft!);
         staffCodes = !!draft.staff;
         editId = "";
         editing = true;
@@ -795,7 +784,6 @@
         propertyId = c.propertyId;
         if (action === "edit") {
           if (canRestore) {
-            draft = JSON.parse(savedDraft!);
             staffCodes = !!draft.staff;
             editId = id;
             editing = true;
@@ -982,28 +970,12 @@
     };
   });
   const property = $derived(properties.find((p) => p.id === propertyId));
-  const todayCodeDate = $derived(
-    dayAt(new Date(currentTime).toISOString(), propertyId),
-  );
+  const dayAt = $derived(propertyDay(property?.timezone ?? "UTC"));
+  const todayCodeDate = $derived(dayAt(new Date(currentTime).toISOString()));
   const activeCodeDate = $derived(codeDate || todayCodeDate);
-  function codeOnDate(c: any, day: string) {
-    if (c.staff) return false;
-    return (
-      c.grants.some(
-        (g: any) =>
-          dayAt(g.start, c.propertyId) <= day &&
-          dayAt(new Date(Date.parse(g.end) - 1).toISOString(), c.propertyId) >=
-            day,
-      ) ||
-      (c.breakfast && c.breakfast.start <= day && c.breakfast.end >= day) ||
-      (!c.grants.length &&
-        !c.breakfast &&
-        dayAt(c.created, c.propertyId) === day)
-    );
-  }
-  function dateHasCodes(day: string) {
-    return codes.some((c) => c.propertyId === propertyId && codeOnDate(c, day));
-  }
+  const selectedDay = $derived(
+    codesOnDay(activeCodeDate, property?.timezone ?? "UTC"),
+  );
   const filtered = $derived(
     codes.filter(
       (c) =>
@@ -1014,7 +986,7 @@
           (codeStatus === "Non revoked"
             ? !c.revoked
             : statusOf(c) === codeStatus)) &&
-        (staffCodes || codeOnDate(c, activeCodeDate)),
+        (staffCodes || selectedDay(c)),
     ),
   );
   const codeGroups = $derived.by(() => {
@@ -1025,16 +997,10 @@
       { label: "Leaving today", codes: [] as any[] },
     ];
     for (const code of filtered) {
-      const starts = code.grants.map((g: any) =>
-        dayAt(g.start, code.propertyId),
-      );
-      const ends = code.grants.map((g: any) =>
-        dayAt(new Date(Date.parse(g.end) - 1).toISOString(), code.propertyId),
-      );
+      const starts = code.grants.map((g: any) => dayAt(g.start));
+      const ends = code.grants.map((g: any) => dayAt(g.end, -1));
       const start =
-        starts.sort()[0] ??
-        code.breakfast?.start ??
-        dayAt(code.created, code.propertyId);
+        starts.sort()[0] ?? code.breakfast?.start ?? dayAt(code.created);
       const end = ends.sort().at(-1) ?? code.breakfast?.end ?? start;
       const group =
         start === activeCodeDate ? 0 : end === activeCodeDate ? 2 : 1;
@@ -1190,7 +1156,6 @@
           })
           .catch((e) => {
             if (e.status === 401) {
-              hostStorage.removeItem("guestin.draft.lastUser");
               resetAccountUI();
               user = null;
               csrf = "";
@@ -1342,37 +1307,14 @@
         applyPreferences();
         csrf = me.csrf;
         await reload();
-        const saved = hostStorage.getItem("guestin.draft." + user.id);
-        if (saved) {
-          draft = JSON.parse(saved);
-          editId = hostStorage.getItem("guestin.draft.editId." + user.id) ?? "";
-          editing = true;
-          notice = "Your unfinished draft has been restored.";
-        }
       } catch {
-        const lastUser = hostStorage.getItem("guestin.draft.lastUser");
-        const saved =
-          lastUser && hostStorage.getItem("guestin.draft." + lastUser);
-        if (!navigator.onLine && saved) {
-          draft = JSON.parse(saved);
-          user = { id: lastUser, name: "Offline draft", role: "collaborator" };
-          applyPreferences();
-          editing = true;
-          properties = [
-            {
-              id: draft.propertyId,
-              name: "Draft property",
-              timezone: hostStorage.getItem("guestin.draft.timezone") ?? "UTC",
-            },
-          ];
-          propertyId = draft.propertyId;
-          notice =
-            "Offline draft restored. Reconnect and refresh before publishing.";
-        } else {
+        if (navigator.onLine)
           needsSetup = (await api("auth/status")).needsSetup;
-        }
+        else error = t("Reconnect to open your workspace.");
       }
       ready = true;
+      if (/^#\/codes\/(new|[^/]+\/edit)$/.test(location.hash))
+        history.replaceState(null, "", "#/codes");
       readRoute();
       routeReady = true;
       if (
@@ -1397,18 +1339,10 @@
       window.removeEventListener("hashchange", readRoute);
     };
   });
-  $effect(() => {
-    if (user && editing) {
-      hostStorage.setItem("guestin.draft." + user.id, JSON.stringify(draft));
-      hostStorage.setItem("guestin.draft.editId." + user.id, editId);
-      hostStorage.setItem("guestin.draft.lastUser", user.id);
-      hostStorage.setItem(
-        "guestin.draft.timezone",
-        properties.find((p) => p.id === draft.propertyId)?.timezone ?? "UTC",
-      );
-    }
-  });
+  // Back and the guided tour can revisit the current form within this page only.
+  let hasDraft = false;
   function resetAccountUI() {
+    collision = null;
     routeReady = false;
     pushLoadedFor = "";
     settingsPage = "";
@@ -1420,6 +1354,7 @@
     invite = "";
     tourVisible = false;
     languagePrompt = false;
+    hasDraft = false;
     editing = false;
     editId = "";
     detailCodeId = "";
@@ -1542,6 +1477,7 @@
       ...value,
       ...guestLinkDefaults(p, value),
     };
+    hasDraft = true;
     editing = true;
     tab = "Codes";
   }
@@ -1608,15 +1544,49 @@
       error = (e as Error).message;
     }
   }
+  let collision = $state<{
+    date: string;
+    multiple: boolean;
+    label: string;
+    creator: string;
+    reasons: string[];
+  } | null>(null);
+
+  function viewConflicts() {
+    if (!collision) return;
+    propertyId = draft.propertyId;
+    setStaffCodes(!!draft.staff);
+    codeDate = collision.date;
+    collision = null;
+    navigate("Codes");
+  }
+
   async function save() {
     const data = codeInputSchema.parse(draft);
-    if (
-      duplicateCodes.length &&
-      !confirm(
-        t("An identical access code already exists. Create another anyway?"),
-      )
-    )
+    const timezone = properties.find((p) => p.id === data.propertyId)?.timezone ?? "UTC";
+    const conflicts = editId ? [] : codeConflicts(data, codes, doors, timezone);
+    const first = conflicts.at(0);
+    const existing = first ?? duplicateCodes[0];
+    if (existing) {
+      const reasons = [];
+      if (first?.sameName) reasons.push(t("Same name"));
+      if (first?.sharedDoors.length)
+        reasons.push(t("Same doors") + " · " + first.sharedDoors.join(", "));
+      if (!first) reasons.push(t("Identical access code"));
+      collision = {
+        date: first?.date ??
+          codeDates(duplicateCodes[0], propertyDay(timezone))[0]?.start ?? "",
+        multiple: Math.max(conflicts.length, duplicateCodes.length) > 1,
+        label: existing.label,
+        creator: existing.creatorName ?? t("Former collaborator"),
+        reasons,
+      };
       return;
+    }
+    await publishCode(data);
+  }
+
+  async function publishCode(data: ReturnType<typeof codeInputSchema.parse>) {
     if (
       tourVisible &&
       tourStage === "code" &&
@@ -1629,13 +1599,14 @@
       data,
       editId ? "PUT" : "POST",
     );
-    hostStorage.removeItem("guestin.draft." + user.id);
+    hasDraft = false;
     editing = false;
     search = "";
+    propertyId = data.propertyId;
     codeDate = data.staff
       ? ""
       : data.grants[0]
-        ? dayAt(data.grants[0].start, data.propertyId)
+        ? dayAt(data.grants[0].start)
         : (data.breakfast?.start ?? "");
     staffCodes = data.staff;
     codeStatus = data.staff ? "Non revoked" : "all";
@@ -1668,6 +1639,7 @@
         breakfast: c.breakfast,
       }),
     );
+    hasDraft = true;
     editId = c.id;
     staffCodes = !!c.staff;
     tab = "Codes";
@@ -1998,21 +1970,10 @@
   }
   function startTour() {
     if (!user || !navigator.onLine) return;
-    if (!editing) {
-      try {
-        const saved = hostStorage.getItem("guestin.draft." + user.id);
-        if (saved) {
-          draft = JSON.parse(saved);
-          const storedId =
-            hostStorage.getItem("guestin.draft.editId." + user.id) ?? "";
-          editId = codes.some((code) => code.id === storedId) ? storedId : "";
-          editing = true;
-          tab = "Codes";
-          settingsPage = "";
-        }
-      } catch {
-        /* Ignore an invalid local draft; server records remain authoritative. */
-      }
+    if (hasDraft && !editing) {
+      editing = true;
+      tab = "Codes";
+      settingsPage = "";
     }
     if (demoMode) return;
     if (!user.preferences?.language) {
@@ -2760,9 +2721,8 @@
                     type="button"
                     disabled={busy}
                     onclick={() => {
+                      hasDraft = false;
                       editing = false;
-                      hostStorage.removeItem("guestin.draft." + user.id);
-                      hostStorage.removeItem("guestin.draft.editId." + user.id);
                     }}>{t("Cancel")}</Button
                   >
                   <Button
@@ -3009,7 +2969,9 @@
                       >
                       <AccessCalendar
                         value={activeCodeDate}
-                        hasCodes={dateHasCodes}
+                        {codes}
+                        {propertyId}
+                        {dayAt}
                         onchange={(day) => (codeDate = day)}
                       />
                       <Button
@@ -4079,6 +4041,36 @@
           {/if}
         </div>
       {/key}
+      <Dialog.Root open={!!collision} onOpenChange={(open) => {
+        if (!open) collision = null;
+      }}>
+        <Dialog.Content class="max-h-[85dvh] overflow-y-auto sm:max-w-md">
+          {#if collision}
+            <Dialog.Header>
+              <Dialog.Title>{t("Access code conflict")}</Dialog.Title>
+              <Dialog.Description class="break-words">
+                {#if collision.multiple}
+                  {t("Multiple access codes conflict.")}
+                {:else}
+                  <strong class="text-foreground">{collision.label}</strong><br />
+                  {t("Created by")} {collision.creator}<br />
+                  {collision.reasons.join(" · ")}
+                {/if}
+              </Dialog.Description>
+            </Dialog.Header>
+            <Button variant="outline" onclick={viewConflicts}>
+              {collision.date ? t("View codes on") + " " + formatDisplayDate(collision.date) : t("View staff codes")}
+            </Button>
+            <Dialog.Footer>
+              <Button variant="ghost" onclick={() => (collision = null)}>{t("Cancel")}</Button>
+              <Button disabled={busy} onclick={() => {
+                collision = null;
+                void act(() => publishCode(codeInputSchema.parse(draft)));
+              }}>{t(editId ? "Save anyway" : "Create anyway")}</Button>
+            </Dialog.Footer>
+          {/if}
+        </Dialog.Content>
+      </Dialog.Root>
       <Modal
         open={!!deleteTarget}
         title={t("Delete permanently")}

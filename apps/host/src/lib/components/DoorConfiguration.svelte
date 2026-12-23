@@ -1,17 +1,23 @@
 <script lang="ts">
+  import {
+    doorConfigurations,
+    type DoorConfig,
+  } from "../../../../../shared/schema";
   import { Button } from "$lib/components/ui/button";
   import { hostLanguage } from "$lib/i18n.svelte";
 
   let {
     doorId,
     api,
+    onloaded,
   }: {
     doorId: string;
-    api: (path: string) => Promise<{ config: Record<string, string> }>;
+    api: (path: string) => Promise<{ config: DoorConfig }>;
+    onloaded?: (value: DoorConfig) => void;
   } = $props();
   const l = (en: string, it: string) =>
     hostLanguage.current === "it" ? it : en;
-  let config = $state<Record<string, string> | null>(null);
+  let config = $state<DoorConfig | null>(null);
   let error = $state("");
   let retry = $state(0);
   $effect(() => {
@@ -22,7 +28,10 @@
     error = "";
     api(`doors/${encodeURIComponent(id)}/config`).then(
       (result) => {
-        if (current) config = result.config;
+        if (current) {
+          config = result.config;
+          onloaded?.(result.config);
+        }
       },
       (reason) => {
         if (current) error = (reason as Error).message;
@@ -74,17 +83,27 @@
       )}
     </p>
   {:else}
-    <dl class="min-w-0 space-y-3 text-sm">
-      {#each Object.entries(config) as [key, value] (key)}
-        <div class="min-w-0 space-y-1">
-          <dt class="text-muted-foreground">{label(key)}</dt>
-          <dd>
-            <pre
-              class="whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono text-xs">{value ||
-                "—"}</pre>
-          </dd>
-        </div>
-      {/each}
-    </dl>
+    {@const saved = doorConfigurations(config)}
+    {#each saved.profiles as profile, index (profile.name)}
+      <details open={!onloaded && index === saved.active}>
+        <summary class="cursor-pointer break-words text-sm font-medium">
+          {profile.name}{index === saved.active
+            ? l(" · Active", " · Attiva")
+            : ""}
+        </summary>
+        <dl class="min-w-0 space-y-3 text-sm">
+          {#each Object.entries(profile.config) as [key, value] (key)}
+            <div class="min-w-0 space-y-1">
+              <dt class="text-muted-foreground">{label(key)}</dt>
+              <dd>
+                <pre
+                  class="whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono text-xs">{value ||
+                    "—"}</pre>
+              </dd>
+            </div>
+          {/each}
+        </dl>
+      </details>
+    {/each}
   {/if}
 </section>

@@ -210,10 +210,8 @@ try {
   await page.waitForTimeout(200);
   await context.setOffline(true);
   await page.reload();
-  await page.getByLabel("Guest name / label").waitFor();
-  await expect(page.getByLabel("Guest name / label")).toHaveValue(
-    "Offline draft",
-  );
+  await expect(page.getByText("Reconnect to open your workspace.")).toBeVisible();
+  await expect(page.getByLabel("Guest name / label")).toHaveCount(0);
   await context.setOffline(false);
   const mobile = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -265,7 +263,7 @@ try {
   }
   expect(errors).toEqual([]);
   console.log(
-    "Browser smoke passed: setup, property/door, manual code, guest breakfast, PWA scopes, offline draft, mobile layout. Screenshots: " +
+    "Browser smoke passed: setup, property/door, manual code, guest breakfast, PWA scopes, offline startup, mobile layout. Screenshots: " +
       dir,
   );
 } catch (e) {

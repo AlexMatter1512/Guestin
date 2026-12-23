@@ -223,6 +223,14 @@ const requestDemo: Transport = async (
       }
       const record = records.find((r: any) => r.id === id);
       if (!record) throw Error("Sample record not found");
+      if (name === "doors" && action === "config")
+        return { config: structuredClone(record.config ?? {}) };
+      if (
+        name === "doors" &&
+        body?.integration === "webhook" &&
+        !Object.keys(body.config ?? {}).length
+      )
+        body = { ...body, config: record.config };
       if (name === "connections" && action === "request") {
         if (record.kind === "gemini" || record.kind === "ai")
           return {

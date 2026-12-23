@@ -1,4 +1,3 @@
-// Credentials remain string-valued for encrypted door configs and portable backups.
 export const webhookMethods = [
   "GET",
   "POST",

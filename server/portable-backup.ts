@@ -1,3 +1,4 @@
+import type { DoorConfig } from "../shared/schema";
 import type { DB } from "./db";
 import {
   backupSchema,
@@ -124,7 +125,7 @@ export function restoreRecords(
   db: DB,
   key: string,
   input: unknown,
-  validateDevice: (kind: string, config: Record<string, string>) => void,
+  validateDevice: (kind: string, config: DoorConfig) => void,
 ) {
   const backup = backupSchema.parse(input),
     crypto = vault(key);
@@ -323,7 +324,7 @@ export function portableBackupRoutes(
   db: DB,
   key: string,
   owner: (c: any) => void,
-  validateDevice: (kind: string, config: Record<string, string>) => void,
+  validateDevice: (kind: string, config: DoorConfig) => void,
 ) {
   app.get("/api/v1/admin/export", (c: any) => {
     owner(c);

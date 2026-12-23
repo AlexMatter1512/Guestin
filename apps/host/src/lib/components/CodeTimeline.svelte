@@ -11,6 +11,7 @@
   import { Button } from "$lib/components/ui/button";
   import {
     dateSettings,
+    formatDisplayDate,
     formatDisplayDateTime,
   } from "$lib/date-settings.svelte";
   import { hostLanguage, t } from "$lib/i18n.svelte";
@@ -18,6 +19,7 @@
     notificationText,
     type NotificationContext,
   } from "../../../../../shared/notifications";
+  import { propertyDay } from "$lib/code-dates";
   import { notificationIcon } from "../../../../../shared/notification-presentation";
 
   let {
@@ -43,7 +45,17 @@
     context?: NotificationContext;
   };
   let events = $state<CodeEvent[]>([]);
-  const visibleEvents = $derived(fullHistory ? events : events.slice(0, 10));
+  const days = $derived.by(() => {
+    const groups: { day: string; group: CodeEvent[] }[] = [];
+    const dayAt = propertyDay(timezone);
+    for (const event of events) {
+      const day = dayAt(event.created);
+      const last = groups.at(-1);
+      if (last?.day === day) last.group.push(event);
+      else groups.push({ day, group: [event] });
+    }
+    return groups;
+  });
   let nextCursor = $state<string | null>(null);
   let loading = $state(true);
   let error = $state("");
@@ -113,40 +125,57 @@
     <h3>{t("Activity")}</h3>
     <small>{l("Newest first", "Più recenti prima")}</small>
   </div>
-  <ol class="timeline-events">
-    {#each visibleEvents as event (event.id)}
-      {@const text = notificationText(
-        { ...event, context: { ...event.context, codeLabel: undefined } },
-        hostLanguage.current,
-        undefined,
-        dateSettings.format,
-      )}
-      {@const success = /\.(accepted|redeemed)$/.test(event.type)}
-      {@const warning = /\.(failed|denied|invalid|uncertain)$/.test(event.type)}
-      {@const Icon = success
-        ? Check
-        : {
-            key: KeyRound,
-            door: DoorOpen,
-            coffee: Coffee,
-            danger: TriangleAlert,
-            bell: Bell,
-          }[notificationIcon(event.type)]}
-      <li class="timeline-event" data-event-id={event.id}>
-        <span
-          class={["timeline-marker", { success, warning }]}
-          aria-hidden="true"><Icon size={17} strokeWidth={2.5} /></span
-        >
-        <div class="timeline-content">
-          <time datetime={event.created}
-            >{formatDisplayDateTime(event.created, timezone)}</time
+  {#snippet eventList(visibleEvents: CodeEvent[])}
+    <ol class="timeline-events">
+      {#each visibleEvents as event (event.id)}
+        {@const text = notificationText(
+          { ...event, context: { ...event.context, codeLabel: undefined } },
+          hostLanguage.current,
+          undefined,
+          dateSettings.format,
+        )}
+        {@const success = /\.(accepted|redeemed)$/.test(event.type)}
+        {@const warning = /\.(failed|denied|invalid|uncertain)$/.test(
+          event.type,
+        )}
+        {@const Icon = success
+          ? Check
+          : {
+              key: KeyRound,
+              door: DoorOpen,
+              coffee: Coffee,
+              danger: TriangleAlert,
+              bell: Bell,
+            }[notificationIcon(event.type)]}
+        <li class="timeline-event" data-event-id={event.id}>
+          <span
+            class={["timeline-marker", { success, warning }]}
+            aria-hidden="true"><Icon size={17} strokeWidth={2.5} /></span
           >
-          <strong>{text.title}</strong>
-          {#if text.body}<p>{text.body}</p>{/if}
-        </div>
-      </li>
+          <div class="timeline-content">
+            <time datetime={event.created}
+              >{formatDisplayDateTime(event.created, timezone)}</time
+            >
+            <strong>{text.title}</strong>
+            {#if text.body}<p>{text.body}</p>{/if}
+          </div>
+        </li>
+      {/each}
+    </ol>
+  {/snippet}
+  {#if fullHistory}
+    {#each days as { day, group }, index (day)}
+      <details open={index === 0} class="border-t">
+        <summary class="cursor-pointer py-3 font-medium">
+          {formatDisplayDate(day)}
+          <span class="text-muted-foreground">({group.length})</span>
+        </summary>
+        {@render eventList(group)}
+      </details>
     {/each}
-  </ol>
+  {:else}
+    {@render eventList(events.slice(0, 10))}
+  {/if}
   {#if !events.length && !loading && !error}<p class="timeline-empty">
       {l("No events yet.", "Nessun evento.")}
     </p>{/if}
@@ -161,7 +190,7 @@
       disabled={loading}
       onclick={() => load()}>{l("Try again", "Riprova")}</Button
     >
-  {:else if !fullHistory && (nextCursor || events.length > 10)}
+  {:else if !fullHistory}
     <Button
       variant="outline"
       href={`#/codes/${encodeURIComponent(codeId)}/activity`}

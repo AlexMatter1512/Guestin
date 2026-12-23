@@ -173,7 +173,7 @@ try {
     .click();
   await expect(page.locator('[data-tour="door-form"]')).toBeVisible();
   await expect(page).toHaveURL(/#\/doors\/new$/);
-  // History and reload preserve unpublished drafts.
+  // Back keeps this page’s form, but a fresh load starts at the code list.
   await page.locator('[data-tour="nav-codes"]').click();
   await page.locator('[data-tour="new-code"]').click();
   await page
@@ -188,10 +188,9 @@ try {
     page.getByLabel("Guest name / label", { exact: true }),
   ).toHaveValue("History draft");
   await page.reload();
-  await expect(
-    page.getByLabel("Guest name / label", { exact: true }),
-  ).toHaveValue("History draft");
-  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(page).toHaveURL(/#\/codes$/);
+  await expect(page.locator(".code-summary")).toBeVisible();
+  await expect(page.getByLabel("Guest name / label")).toHaveCount(0);
   // Duplicate warnings do not create or publish data after cancellation.
   await api("codes", payload);
   await page.reload();
@@ -203,10 +202,11 @@ try {
       { exact: true },
     ),
   ).toBeVisible();
-  page.once("dialog", (d) => d.dismiss());
   await page
     .getByRole("button", { name: "Save access code", exact: true })
     .click();
+  await page.getByRole("dialog", { name: "Access code conflict" })
+    .getByRole("button", { name: "Cancel" }).click();
   await expect(page.locator('[data-tour="code-form"]')).toBeVisible();
   expect((await api("codes")).length).toBe(2);
   await page.getByRole("button", { name: "Discard", exact: true }).click();
