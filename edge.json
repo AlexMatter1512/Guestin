@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "channel": "edge",
-  "publishedAt": "2026-11-18T13:53:35.846Z",
+  "publishedAt": "2026-12-23T13:51:41.252Z",
   "build": {
-    "id": "44317791582-1",
-    "version": "build-20261118-kross-settings",
-    "commit": "f81536dd2c37b26f1c5fda8251bb1dd60a7f4150",
-    "builtAt": "2026-11-18T13:51:21Z",
+    "id": "51347806783-1",
+    "version": "build-20261223-host-calendar",
+    "commit": "320087fdbddb1119b1df3b4c80dfcfdb4ecb8423",
+    "builtAt": "2026-12-23T13:49:04Z",
     "image": "alexmatter/guestin",
     "repository": "AlexMatter1512/Guestin"
   },
-  "digest": "sha256:8ed8201e33f504411a68a5b8643e75a8d0abd260d615d3bed2ecaea7603c3c5c"
+  "digest": "sha256:717f3d09df51dd53ff20647d58607bbd3c270556d3bb9906e7a809d14c81b23f"
 }
