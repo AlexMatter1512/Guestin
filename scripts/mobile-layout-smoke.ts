@@ -153,32 +153,25 @@ try {
       .boundingBox())!;
     expect(searchBox.y).toBe(overflowBox.y);
     const tabsBox = (await page.locator(".code-view-tabs").boundingBox())!;
-    const dateBox = (await page.locator(".code-toolbar").boundingBox())!;
-    expect(
-      Math.abs(tabsBox.y + tabsBox.height / 2 - dateBox.y - dateBox.height / 2),
-    ).toBeLessThan(1);
+    const pill = (await page.locator(".app-nav").boundingBox())!;
+    const create = (await page.locator(".quick-create").boundingBox())!;
+    expect(pill.x).toBeGreaterThan(0);
+    expect(pill.y + pill.height).toBeLessThan(844);
+    expect(create.y + create.height).toBeLessThan(tabsBox.y);
+    expect(tabsBox.y + tabsBox.height).toBeLessThan(pill.y);
+    expect(create.x + create.width).toBe(tabsBox.x + tabsBox.width);
     await fits();
     await capture("codes-" + width);
     await page.getByRole("button", { name: "Next day", exact: true }).click();
     const todayBox = (await page
       .getByRole("button", { name: "Go to today", exact: true })
       .boundingBox())!;
-    const dateGroup = (await page
-      .locator(".code-date-controls")
-      .boundingBox())!;
     const updatedTabs = (await page.locator(".code-view-tabs").boundingBox())!;
     const updatedDate = (await page.locator(".code-toolbar").boundingBox())!;
     expect(todayBox.y).toBeGreaterThanOrEqual(
       updatedDate.y + updatedDate.height,
     );
-    expect(
-      Math.abs(
-        updatedTabs.y +
-          updatedTabs.height / 2 -
-          dateGroup.y -
-          dateGroup.height / 2,
-      ),
-    ).toBeLessThan(1);
+    expect(updatedTabs.y).toBe(tabsBox.y);
     await fits();
     await capture("codes-future-" + width);
     await page
@@ -278,7 +271,7 @@ try {
     .click();
   await otherRows.filter({ hasText: "Breakfasts" }).click();
   await expect(
-    page.locator(".quick-create + [data-tour='nav-favourite']"),
+    page.locator(".app-nav [data-tour='nav-favourite']"),
   ).toHaveText("Breakfasts");
   await page.reload();
   await page.locator("[data-tour='nav-favourite']").click();

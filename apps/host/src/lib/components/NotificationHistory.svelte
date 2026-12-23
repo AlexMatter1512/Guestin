@@ -195,7 +195,7 @@
 
 <Tabs.Root bind:value={category} class="flex-col">
   <Tabs.List
-    class="mb-4 h-9 shrink-0"
+    class="audience-switch mb-4 h-9 shrink-0"
     aria-label={l("Notification category", "Categoria notifiche")}
   >
     <Tabs.Trigger value="guest" class="px-4"

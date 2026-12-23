@@ -2281,29 +2281,6 @@
       {/each}
       {#if !desktop.current}
         <Button
-          type="button"
-          variant="ghost"
-          class="quick-create"
-          data-tour="new-code"
-          aria-label={t("Create access code")}
-          disabled={((editing || doorEditor) && !tourVisible) ||
-            !propertyId ||
-            busy ||
-            !(
-              can("createAccessCodes") ||
-              can("createStaffCodes") ||
-              can("createDoors")
-            )}
-          onclick={() => {
-            if (tourVisible && tourStage === "door") {
-              editingDoor = "";
-              detailDoorId = "";
-              doorEditor = true;
-            } else if (tourVisible) newCode();
-            else quickCreate = true;
-          }}><Plus size={25} /></Button
-        >
-        <Button
           variant="ghost"
           class={cn({ active: favouriteActive })}
           aria-current={favouriteActive ? "page" : undefined}
@@ -2351,6 +2328,30 @@
         </div>
       {/if}
     </nav>
+    {#if !desktop.current && !editing && !doorEditor}
+        <Button
+          type="button"
+          variant="ghost"
+          class="quick-create"
+          data-tour="new-code"
+          aria-label={t("Create access code")}
+          disabled={!propertyId ||
+            busy ||
+            !(
+              can("createAccessCodes") ||
+              can("createStaffCodes") ||
+              can("createDoors")
+            )}
+          onclick={() => {
+            if (tourVisible && tourStage === "door") {
+              editingDoor = "";
+              detailDoorId = "";
+              doorEditor = true;
+            } else if (tourVisible) newCode();
+            else quickCreate = true;
+          }}><Plus size={25} /></Button
+        >
+    {/if}
     <main
       class:settings-index={tab === "Other" ||
         (tab === "Settings" && !settingsPage)}
@@ -2932,7 +2933,7 @@
               {/if}
               <div class="code-list-controls">
                 <div
-                  class="code-view-tabs"
+                  class="code-view-tabs audience-switch"
                   role="group"
                   aria-label={hostLanguage.current === "it"
                     ? "Tipo di codice"

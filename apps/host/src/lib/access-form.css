@@ -47,7 +47,7 @@
 
 @media (max-width: 899px) {
   .app-nav.tour-editing ~ main .mobile-form-actions {
-    bottom: calc(68px + env(safe-area-inset-bottom));
+    bottom: var(--above-nav);
   }
   .app-nav.tour-editing ~ main .access-code-form {
     padding-bottom: calc(144px + 2 * env(safe-area-inset-bottom));
