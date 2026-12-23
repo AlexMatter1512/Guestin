@@ -1,3 +1,4 @@
+import { normalizeDoorInput } from "../../../../shared/webhook";
 import {
   guestPageSchema,
   recordGuestPageVersion,
@@ -183,6 +184,11 @@ const requestDemo: Transport = async (
     const id = "demo-" + body.provider;
     return { models: [{ id, name: "Demo model" }] };
   }
+  if (
+    body &&
+    (route === "doors" || (/^doors\/[^/]+$/.test(route) && body.config))
+  )
+    body = normalizeDoorInput(body);
   for (const [name, records] of [
     ["properties", properties],
     ["doors", doors],

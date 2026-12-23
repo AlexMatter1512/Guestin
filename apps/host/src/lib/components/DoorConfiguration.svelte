@@ -56,54 +56,57 @@
   }
 </script>
 
-<section
-  class="min-w-0 space-y-3 rounded-lg border p-4"
-  aria-label={l(
-    "Saved device configuration",
-    "Configurazione dispositivo salvata",
-  )}
->
-  <h3 class="font-medium">
-    {l("Saved device configuration", "Configurazione dispositivo salvata")}
-  </h3>
-  {#if error}
-    <p role="alert" class="text-sm text-destructive">{error}</p>
-    <Button type="button" variant="outline" onclick={() => retry++}
-      >{l("Retry", "Riprova")}</Button
-    >
-  {:else if config === null}
-    <p role="status" class="text-sm text-muted-foreground">
-      {l("Loading configuration…", "Caricamento configurazione…")}
-    </p>
-  {:else if Object.keys(config).length === 0}
-    <p class="text-sm text-muted-foreground">
-      {l(
-        "No saved device configuration.",
-        "Nessuna configurazione dispositivo salvata.",
-      )}
-    </p>
-  {:else}
-    {@const saved = doorConfigurations(config)}
-    {#each saved.profiles as profile, index (profile.name)}
-      <details open={!onloaded && index === saved.active}>
-        <summary class="cursor-pointer break-words text-sm font-medium">
-          {profile.name}{index === saved.active
-            ? l(" · Active", " · Attiva")
-            : ""}
-        </summary>
-        <dl class="min-w-0 space-y-3 text-sm">
-          {#each Object.entries(profile.config) as [key, value] (key)}
-            <div class="min-w-0 space-y-1">
-              <dt class="text-muted-foreground">{label(key)}</dt>
-              <dd>
-                <pre
-                  class="whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono text-xs">{value ||
-                    "—"}</pre>
-              </dd>
-            </div>
-          {/each}
-        </dl>
-      </details>
-    {/each}
-  {/if}
-</section>
+{#if !onloaded || config === null}
+  <section
+    class="min-w-0 space-y-3 rounded-lg border p-4"
+    aria-label={l(
+      "Saved device configuration",
+      "Configurazione dispositivo salvata",
+    )}
+  >
+    <h3 class="font-medium">
+      {l("Saved device configuration", "Configurazione dispositivo salvata")}
+    </h3>
+    {#if error}
+      <p role="alert" class="text-sm text-destructive">{error}</p>
+      <Button type="button" variant="outline" onclick={() => retry++}
+        >{l("Retry", "Riprova")}</Button
+      >
+    {:else if config === null}
+      <p role="status" class="text-sm text-muted-foreground">
+        {l("Loading configuration…", "Caricamento configurazione…")}
+      </p>
+    {:else if Object.keys(config).length === 0}
+      <p class="text-sm text-muted-foreground">
+        {l(
+          "No saved device configuration.",
+          "Nessuna configurazione dispositivo salvata.",
+        )}
+      </p>
+    {:else}
+      {@const saved = doorConfigurations(config)}
+      {#each saved.profiles as profile, index (profile.name)}
+        <details open={!onloaded && index === saved.active}>
+          <summary class="cursor-pointer break-words text-sm font-medium">
+            {profile.name} · {l(
+              "Generic webhook",
+              "Webhook generico",
+            )}{index === saved.active ? l(" · Active", " · Attiva") : ""}
+          </summary>
+          <dl class="min-w-0 space-y-3 text-sm">
+            {#each Object.entries(profile.config) as [key, value] (key)}
+              <div class="min-w-0 space-y-1">
+                <dt class="text-muted-foreground">{label(key)}</dt>
+                <dd>
+                  <pre
+                    class="whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono text-xs">{value ||
+                      "—"}</pre>
+                </dd>
+              </div>
+            {/each}
+          </dl>
+        </details>
+      {/each}
+    {/if}
+  </section>
+{/if}

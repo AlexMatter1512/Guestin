@@ -38,6 +38,14 @@
     preview: boolean;
     visible: boolean;
   } = $props();
+  const roomNames = $derived(
+    new Map(
+      doors.filter((door) => !door.common).map((door) => [door.id, door.name]),
+    ),
+  );
+  function roomBadges(grants: { doorId: string }[]) {
+    return grants.filter((grant) => roomNames.has(grant.doorId));
+  }
   const staffCodes = $derived(!date);
   const dayAt = $derived(propertyDay(timezone));
   const filtered = $derived(
@@ -86,7 +94,10 @@
                 {t(group.label)}
               </h2>{/if}
             <div class:workspace-list={!!group.label}>
-              {#each group.codes as c (c.id)}<article
+              {#each group.codes as c (c.id)}{@const rooms = roomBadges(
+                  c.grants,
+                )}
+                <article
                   animate:flip={{
                     duration: reducedMotion || preview ? 0 : 220,
                   }}
@@ -113,13 +124,12 @@
                         >{/if}</span
                     ><span class="muted validity">{codeRange(c)}</span><span
                       class="row badges"
-                      >{#each c.grants.slice(0, 3) as g (g.doorId)}<Badge
+                      >{#each rooms.slice(0, 3) as g (g.doorId)}<Badge
                           variant="secondary"
-                          class="badge"
-                          >{doors.find((d) => d.id === g.doorId)?.name}</Badge
-                        >{/each}{#if c.grants.length > 3}<Badge
+                          class="badge">{roomNames.get(g.doorId)}</Badge
+                        >{/each}{#if rooms.length > 3}<Badge
                           variant="secondary"
-                          class="badge">+{c.grants.length - 3}</Badge
+                          class="badge">+{rooms.length - 3}</Badge
                         >{/if}{#if c.breakfast}<span class="muted"
                           ><Coffee size={13} />
                           {c.breakfastUsed}/{c.breakfast.total}</span

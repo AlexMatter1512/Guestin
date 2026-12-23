@@ -91,7 +91,7 @@ try {
     .click();
   const form = page.locator('form[data-tour="door-form"]');
   await form.getByLabel("Name", { exact: true }).fill("Entrance");
-  await form.getByLabel("Integration", { exact: true }).selectOption("webhook");
+  await form.getByRole("button", { name: "Add connection" }).click();
   await expect(
     form.getByRole("button", { name: "Add Headers", exact: true }),
   ).toBeDisabled();
@@ -154,10 +154,10 @@ try {
   const exported = await api(
     `admin/records/doors/export?propertyId=${property.id}`,
   );
-  expect(exported.doors[0].config.url).toContain(
+  expect(exported.doors[0].config.profiles[0].config.url).toContain(
     "id=fixture-only&channel=a%2Bb+c",
   );
-  expect(JSON.parse(exported.doors[0].config.headers)).toEqual({
+  expect(JSON.parse(exported.doors[0].config.profiles[0].config.headers)).toEqual({
     Authorization: "Bearer fixture-only",
   });
   await page.getByRole("button", { name: "List actions", exact: true }).click();

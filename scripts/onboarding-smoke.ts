@@ -182,7 +182,8 @@ try {
   await door.getByLabel("Name", { exact: true }).fill("Example entrance");
   await expect(
     door.getByRole("combobox", { name: "Integration", exact: true }),
-  ).toHaveValue("none");
+  ).toHaveCount(0);
+  await expect(door).toContainText("Example door");
   await expect(tour).toContainText(/connector later/i);
   // Leaving the guide should not cancel or reset a form the user is filling.
   await tour.getByRole("button", { name: "Skip tour", exact: true }).click();
@@ -416,7 +417,7 @@ try {
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByLabel("Guest name / label").fill("An unsaved edit");
   await replayTour(page);
-  await expect(page.locator('[data-tour="new-code"]')).toHaveAttribute(
+  await expect(page.locator('[data-tour="back"]')).toHaveAttribute(
     "data-tour-highlighted",
     "true",
   );
@@ -461,7 +462,7 @@ try {
     return { property, door };
   });
   await page.reload();
-  await page.getByLabel("Guest name / label").waitFor();
+  await expect(page.locator("[data-code-id]").first()).toBeVisible();
   await showNavigation(page);
   await page.locator('[data-tour="nav-codes"]').click();
   await page.locator('[data-tour="new-code"]').click();
@@ -508,10 +509,16 @@ try {
     .click();
   await expect(tour.getByRole("heading")).toHaveText("Set up email delivery");
   await expect(page.locator('[data-tour="smtp"]')).toBeVisible();
-  await page
-    .locator('[data-tour="smtp"]')
-    .getByRole("button", { name: "Continue", exact: true })
-    .click();
+  const continueSetup = page.locator('[data-tour="smtp"]').getByRole("button", {
+    name: "Continue",
+    exact: true,
+  });
+  await expect(page.locator('[data-tour="smtp"]')).toHaveAttribute("data-tour-highlighted", "true");
+  await page.mouse.move(0, 0);
+  await continueSetup.evaluate((button) =>
+    button.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  await continueSetup.click();
   await expect(tour.getByRole("heading")).toHaveText(
     "Your first access code is ready",
   );

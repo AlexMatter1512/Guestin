@@ -37,6 +37,26 @@ export function shellyWebhook(
 }
 // Compatibility is confined to input conversion; persisted integrations are webhooks.
 export function normalizeDoorInput(input: any) {
+  // The door-level integration is a compatibility summary for list and guest reads.
+  const set = input?.config;
+  if (Array.isArray(set?.profiles)) {
+    if (
+      !set.profiles.length &&
+      set.active === 0 &&
+      Object.keys(set).length === 2
+    )
+      return { ...input, integration: "none", config: {} };
+    return {
+      ...input,
+      integration: set.profiles[set.active]?.integration ?? "webhook",
+    };
+  }
+  if (input && input.integration === undefined)
+    return {
+      ...input,
+      integration: set?.url ? "webhook" : "none",
+      config: set ?? {},
+    };
   if (input?.integration !== "ewelink" && input?.integration !== "shelly")
     return input;
   if (input.integration === "ewelink" && !input.config?.webhook_code)

@@ -347,7 +347,7 @@ test("named webhooks are private, validated as a set and dispatch only the activ
     ).toBe(400);
     expect((await f.req(path + "/config")).data.config).toEqual({
       active: 1,
-      profiles,
+      profiles: profiles.map(p => ({ ...p, integration: "webhook" })),
     });
     expect(JSON.stringify((await f.req("doors")).data)).not.toContain("Backup");
     expect(
@@ -361,6 +361,30 @@ test("named webhooks are private, validated as a set and dispatch only the activ
     ).toBe(200);
     await f.req(path + "/test", { confirm: true }, { id: crypto.randomUUID() });
     expect(f.requests).toEqual([second, f.config]);
+    expect((await update({ active: 0, profiles: [profiles[0], { ...profiles[1], integration: "unknown" }] })).r.status).toBe(400);
+    expect((await update({ active: 0, profiles: [] })).r.status).toBe(200);
+    expect((await f.req(path + "/config")).data.config).toEqual({});
+    expect((await update({ active: 1, profiles })).r.status).toBe(200);
+  } finally {
+    f.db.close();
+  }
+});
+
+test("a door created without a connection is an example until configured", async () => {
+  const f = await fixture();
+  try {
+    const { data: door } = await f.req("doors", {
+      propertyId: f.property.id,
+      name: "Example",
+    });
+    expect(door.integration).toBe("none");
+    const path = "doors/" + door.id;
+    const config = {
+      active: 0,
+      profiles: [{ name: "Relay", integration: "webhook", config: f.config }],
+    };
+    expect((await f.req(path, { config }, { method: "PUT" })).r.status).toBe(200);
+    expect((await f.req(path + "/config")).data.config).toEqual(config);
   } finally {
     f.db.close();
   }

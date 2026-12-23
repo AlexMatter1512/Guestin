@@ -58,14 +58,19 @@ export const propertySchema = z.object({
     .default("11:00"),
 });
 const webhookConfig = z.record(z.string(), z.string());
+export const doorConnectionSchema = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  integration: z.literal("webhook"),
+  config: webhookConfig,
+});
 const namedConfigs = z
   .strictObject({
     active: z.number().int().nonnegative(),
     profiles: z
       .array(
-        z.strictObject({
-          name: z.string().trim().min(1).max(100),
-          config: webhookConfig,
+        doorConnectionSchema.extend({
+          integration:
+            doorConnectionSchema.shape.integration.default("webhook"),
         }),
       )
       .min(1),
@@ -88,8 +93,15 @@ function isNamedConfig(config: DoorConfig): config is NamedConfigs {
 }
 
 export function doorConfigurations(config: DoorConfig): NamedConfigs {
-  if (isNamedConfig(config)) return config;
-  return { active: 0, profiles: [{ name: "Default", config }] };
+  if (isNamedConfig(config)) {
+    // Older encrypted profiles predate per-connection integration types.
+    return namedConfigs.parse(config);
+  }
+  if (!Object.keys(config).length) return { active: 0, profiles: [] };
+  return {
+    active: 0,
+    profiles: [{ name: "Default", integration: "webhook", config }],
+  };
 }
 
 export const doorSchema = z.object({

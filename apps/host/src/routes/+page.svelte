@@ -1914,6 +1914,8 @@
           : tourStage === "code"
             ? tab === "Codes" && editing && !editId
               ? '[data-tour="code-form"]'
+              : tab === "Codes" && (editing || detailCodeId)
+                ? '[data-tour="back"]'
               : desktop.current && tab !== "Codes"
                 ? '[data-tour="nav-codes"]'
                 : '[data-tour="new-code"]'
@@ -1960,7 +1962,7 @@
                     "Click the highlighted + button. Give the door a name such as “Example entrance”. You will add a device connector later, so no device account or credentials are needed now.",
                   )
               : t(
-                  "Name your example door, leave Integration on Connect later, and click Save door. You will add a device connector later; this door cannot unlock anything yet.",
+                  "Name your example door and click Save door. You can add a device connector later to enable opening.",
                 )
           : tourStage === "code"
             ? tab === "Codes" && editing && !editId
@@ -1972,6 +1974,10 @@
                       " The example door stays inactive until you add its connector.",
                     )
                   : "")
+              : tab === "Codes" && (editing || detailCodeId)
+                ? hostLanguage.current === "it"
+                  ? "Torna all’elenco dei codici per crearne uno nuovo."
+                  : "Go back to the codes list to create a new code."
               : desktop.current
                 ? t(
                     tab === "Codes"
@@ -2247,6 +2253,7 @@
               variant="ghost"
               size="icon"
               class="icon-button"
+              data-tour="back"
               aria-label={t("Back")}
               onclick={back}><ArrowLeft size={21} /></Button
             >{/if}

@@ -125,7 +125,7 @@ try {
   expect(calls).toBe(1);
   expect((await api("doors"))[0].enabled).toBe(false);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await expect(saved).toContainText(config.url);
+  await expect(page.getByText("Default", { exact: true })).toBeVisible();
   await page.getByLabel("Name", { exact: true }).fill("Updated entrance");
   await page.getByRole("button", { name: "Save door", exact: true }).click();
   await expect(page.locator(".door-row")).toHaveCount(1);
@@ -192,9 +192,23 @@ try {
   const profileName = page.getByLabel("Configuration name", { exact: true });
   const saveDoor = page.getByRole("button", { name: "Save door", exact: true });
   await page.goto(editor);
-  await expect(profileName).toHaveValue("Default");
+  await page.getByText("Default", { exact: true }).click();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await profileName.fill("Relay");
-  await page.getByRole("button", { name: "Add configuration" }).click();
+  await page.getByRole("button", { name: "Copy", exact: true }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(JSON.parse(copied)).toEqual({ name: "Relay", integration: "webhook", config });
+  await page.getByRole("button", { name: "Add connection" }).click();
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const apply = dialog.getByRole("button", { name: "Import", exact: true });
+  await dialog.getByLabel("JSON").fill('{"name":"Bad","integration":"webhook","config":{"url":"invalid"}}');
+  await apply.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByLabel("JSON").fill(copied);
+  await apply.click();
+  await expect(profileName).toHaveValue("Relay");
+  await expect(page.getByLabel("Webhook URL", { exact: true })).toHaveValue(config.url.split("?")[0]);
   await profileName.fill("Second relay");
   await page.getByLabel("Webhook URL", { exact: true }).fill("https://example.test/second");
   await page.getByRole("button", { name: "Make active" }).click();
@@ -202,22 +216,30 @@ try {
   await expect(page.locator(".door-row")).toHaveCount(1);
   const stored = (await api(`doors/${door.id}/config`)).config;
   expect(stored.active).toBe(1);
-  expect(stored.profiles[0]).toEqual({ name: "Relay", config });
+  expect(stored.profiles[0]).toEqual({ name: "Relay", integration: "webhook", config });
   await page.goto(editor);
-  await expect(profileName).toHaveValue("Second relay");
+  await page.getByText("Second relay", { exact: true }).click();
   await profileName.fill("Renamed");
-  await page.locator("#door-profile").selectOption("0");
-  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByText("Relay", { exact: true }).click();
   await page.getByRole("button", { name: "Delete configuration" }).click();
-  await expect(profileName).toHaveValue("Renamed");
+  await page.getByText("Renamed", { exact: true }).click();
   await saveDoor.click();
   await expect(page.locator(".door-row")).toHaveCount(1);
   const updatedConfig = (await api(`doors/${door.id}/config`)).config;
   expect(updatedConfig.active).toBe(0);
   expect(updatedConfig.profiles).toHaveLength(1);
   expect(updatedConfig.profiles[0].name).toBe("Renamed");
-  expect(updatedConfig.profiles[0].config.url).toBe("https://example.test/second");
+  expect(updatedConfig.profiles[0].config).toEqual({
+    ...config,
+    url: "https://example.test/second?id=fixture-only",
+  });
   expect(calls).toBe(2);
+  await page.goto(editor);
+  await page.getByText("Renamed", { exact: true }).click();
+  await page.getByRole("button", { name: "Delete configuration" }).click();
+  await saveDoor.click();
+  await expect(page.locator(".door-row")).toContainText("Example door");
+  expect((await api(`doors/${door.id}/config`)).config).toEqual({});
   expect(errors).toEqual([]);
   console.log(`Door behavior UI passed. Screenshots: ${directory}`);
 } finally {

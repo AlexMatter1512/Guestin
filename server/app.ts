@@ -108,12 +108,13 @@ export function createApp(
   const invalidAlerts = invalidLinkBudget();
   const reads = notificationReads(db);
   const adapter = config.device ?? openDevice;
-  const device = async (kind: string, credentials: DoorConfig) => {
+  const device = async (credentials: DoorConfig) => {
+    const { active, profiles } = doorConfigurations(credentials);
+    const { integration: kind, config } = profiles[active];
     const started = performance.now();
     log("info", "device.action_started", { provider: kind });
     try {
-      const { active, profiles } = doorConfigurations(credentials);
-      const result = await adapter(kind, profiles[active].config);
+      const result = await adapter(kind, config);
       log(
         result.status === "accepted" ? "info" : "warn",
         "device.action_completed",
@@ -1296,6 +1297,7 @@ export function createApp(
     const current = JSON.parse(d.data);
     const { config: secret, ...data } = doorSchema.parse(
       convertDoorInput({
+        config: {},
         ...current,
         ...input,
       }),
@@ -1407,7 +1409,7 @@ export function createApp(
     );
     let result;
     try {
-      result = await device(data.integration, crypto.open(d.secret));
+      result = await device(crypto.open(d.secret));
     } catch {
       result = {
         status: "uncertain",
@@ -1472,10 +1474,12 @@ export function createApp(
   function validateDevice(kind: string, s: DoorConfig) {
     if (kind === "none" && Object.keys(s).length)
       fail("An unconnected door must not contain device credentials");
-    if (kind === "webhook") {
+    const { active, profiles } = doorConfigurations(s);
+    if ((profiles[active]?.integration ?? "none") !== kind)
+      fail("Invalid webhook configuration");
+    for (const profile of profiles) {
       try {
-        for (const profile of doorConfigurations(s).profiles)
-          webhookRequest(profile.config);
+        if (profile.integration === "webhook") webhookRequest(profile.config);
       } catch {
         fail("Invalid webhook configuration");
       }
@@ -2153,10 +2157,7 @@ export function createApp(
     }
     let result;
     try {
-      result = await device(
-        JSON.parse(d.data).integration,
-        crypto.open(d.secret),
-      );
+      result = await device(crypto.open(d.secret));
     } catch {
       result = { status: "uncertain", detail: "Device response unavailable" };
     }

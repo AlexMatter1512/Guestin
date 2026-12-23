@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     doorConfigurations,
+    doorConnectionSchema,
     type DoorConfig,
   } from "../../../../../shared/schema";
   import {
@@ -19,7 +20,8 @@
   import FeedbackToast from "$lib/components/FeedbackToast.svelte";
   import { flip } from "svelte/animate";
   import { MediaQuery } from "svelte/reactivity";
-  import { randomUUID } from "$lib/browser";
+  import * as Dialog from "$lib/components/ui/dialog";
+  import { copyText, randomUUID } from "$lib/browser";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
@@ -99,7 +101,6 @@
     message = $state("");
   let draft = $state({
     name: "",
-    integration: "none",
     common: false,
     singleUse: false,
     enabled: true,
@@ -124,52 +125,45 @@
       response: config.response_mode || "",
     };
   }
-  function newProfile(name: string, original: Record<string, string> = {}) {
+  function newProfile(
+    name: string,
+    original: Record<string, string> = {},
+    integration: "webhook" = "webhook",
+  ) {
     return {
       name,
       original,
+      integration,
       preset: "custom",
       fields: requestFields(original),
     };
   }
-  let profiles = $state([newProfile("Default")]);
-  let selected = $state(0);
+  let profiles = $state<ReturnType<typeof newProfile>[]>([]);
+  let selected = $state(-1);
   let active = $state(0);
   let loadingConfig = $state(false);
   let originalConfig = "";
   const profile = $derived(profiles[selected]);
-  const fields = $derived(profile.fields);
+  const fields = $derived(profile?.fields);
   function loadConfig(config: DoorConfig) {
     const saved = doorConfigurations(config);
-    profiles = saved.profiles.map((item) => newProfile(item.name, item.config));
-    active = selected = saved.active;
+    profiles = saved.profiles.map((item) =>
+      newProfile(item.name, item.config, item.integration),
+    );
+    active = saved.active;
+    selected = -1;
     originalConfig = JSON.stringify({ active, profiles });
     loadingConfig = false;
   }
   function addProfile() {
-    profiles.push(newProfile(""));
+    profiles.push(newProfile(profiles.length ? "" : "Default"));
     selected = profiles.length - 1;
   }
   function removeProfile() {
-    if (
-      profiles.length > 1 &&
-      !confirm(
-        l(
-          "Delete this configuration when you save the door?",
-          "Eliminare questa configurazione al salvataggio della porta?",
-        ),
-      )
-    )
-      return;
-    if (profiles.length === 1) {
-      draft.integration = "none";
-      profiles = [newProfile("Default")];
-    } else {
-      profiles.splice(selected, 1);
-      if (active > selected) active--;
-      else if (active === selected) active = 0;
-      selected = active;
-    }
+    profiles.splice(selected, 1);
+    if (active > selected) active--;
+    else if (active === selected) active = 0;
+    selected = -1;
   }
   const reducedMotion = new MediaQuery("(prefers-reduced-motion: reduce)");
   let gestureOrder: string[] | null = null;
@@ -226,7 +220,6 @@
     if (editor && (!editId || source) && loadedKey !== key) {
       draft = {
         name: source?.name ?? "",
-        integration: source?.integration ?? "none",
         common: source?.common ?? false,
         singleUse: source?.singleUse ?? false,
         enabled: source?.enabled ?? true,
@@ -237,18 +230,22 @@
         primaryPhotoId: source?.primaryPhotoId ?? null,
         order: source?.order ?? localDoors.length,
       };
-      profiles = [newProfile("Default")];
-      active = selected = 0;
+      profiles = [];
+      active = 0;
+      selected = -1;
       originalConfig = "";
+      closeTransfer();
       loadingConfig = !!editId && owner;
       error = "";
       message = "";
       loadedKey = key;
     }
     if (!editor && loadedKey) {
+      closeTransfer();
       loadedKey = "";
-      profiles = [newProfile("Default")];
-      active = selected = 0;
+      profiles = [];
+      active = 0;
+      selected = -1;
       originalConfig = "";
     }
   });
@@ -287,13 +284,75 @@
     profile.preset = value;
     profile.fields = requestFields(webhookPreset(value));
   }
-  function deviceConfig(): DoorConfig {
-    if (draft.integration === "none") return {};
+  function serializeConnection(item: ReturnType<typeof newProfile>) {
+    const name = item.name.trim();
+    if (!name)
+      throw Error(
+        l(
+          "Enter a configuration name.",
+          "Inserisci un nome per la configurazione.",
+        ),
+      );
+    const f = item.fields;
+    // Preserve signed query strings and legacy headers on untouched requests.
     if (
-      originalConfig === JSON.stringify({ active, profiles }) &&
-      profiles[0].original.url
+      item.original.url &&
+      JSON.stringify(f) === JSON.stringify(requestFields(item.original))
     )
-      return {};
+      return { name, integration: item.integration, config: item.original };
+    try {
+      const config = {
+        url: joinWebhookURL(f.url, f.query),
+        method: f.method || "GET",
+        headers: headerPairsJSON(f.headers),
+        body: f.body,
+        response_mode: f.response || "http",
+      };
+      webhookRequest(config);
+      return { name, integration: item.integration, config };
+    } catch (reason) {
+      throw Error(name + " · " + (reason as Error).message);
+    }
+  }
+  let transfer = $state<"copy" | "import" | null>(null);
+  let json = $state("");
+  let importError = $state("");
+  function closeTransfer() {
+    transfer = null;
+    json = "";
+    importError = "";
+  }
+  async function copyConnection() {
+    const source = profile;
+    const value = JSON.stringify(serializeConnection(source), null, 2);
+    const copied = await copyText(value);
+    if (source !== profile) return;
+    if (copied) message = l("Configuration copied.", "Configurazione copiata.");
+    else {
+      json = value;
+      transfer = "copy";
+    }
+  }
+  function importConnection() {
+    try {
+      const connection = doorConnectionSchema.parse(JSON.parse(json));
+      webhookRequest(connection.config);
+      profiles[selected] = newProfile(
+        connection.name,
+        connection.config,
+        connection.integration,
+      );
+      closeTransfer();
+    } catch {
+      importError = l(
+        "Invalid connection. Paste JSON from Copy with a name, integration and valid webhook.",
+        "Connessione non valida. Incolla il JSON copiato con nome, integrazione e webhook valido.",
+      );
+    }
+  }
+  function deviceConfig(): DoorConfig | undefined {
+    if (editId && originalConfig === JSON.stringify({ active, profiles }))
+      return undefined;
     const names = new Set<string>();
     const requests = profiles.map((item, index) => {
       const name = item.name.trim();
@@ -307,49 +366,21 @@
         );
       }
       names.add(name.toLowerCase());
-      const f = item.fields;
-      // Preserve signed query strings and legacy headers on untouched requests.
-      if (
-        item.original.url &&
-        JSON.stringify(f) === JSON.stringify(requestFields(item.original))
-      )
-        return { name, config: item.original };
       try {
-        const config = {
-          url: joinWebhookURL(f.url, f.query),
-          method: f.method || "GET",
-          headers: headerPairsJSON(f.headers),
-          body: f.body,
-          response_mode: f.response || "http",
-        };
-        webhookRequest(config);
-        return { name, config };
+        return serializeConnection(item);
       } catch (reason) {
         selected = index;
-        throw Error(name + " · " + (reason as Error).message);
+        throw reason;
       }
     });
-    if (requests.length === 1 && requests[0].name === "Default")
-      return requests[0].config;
     return { active, profiles: requests };
   }
   async function save() {
     if (loadingConfig) return;
-    if (
-      draft.integration === "none" &&
-      doors.find((d) => d.id === editId)?.integration === "webhook" &&
-      !confirm(
-        l(
-          "Disconnect this door and delete its saved configurations?",
-          "Disconnettere la porta ed eliminare le configurazioni salvate?",
-        ),
-      )
-    )
-      return;
     const config = deviceConfig();
     const saved = await api(
       "doors" + (editId ? "/" + editId : ""),
-      { ...draft, propertyId, config },
+      { ...draft, propertyId, ...(config === undefined ? {} : { config }) },
       editId ? "PUT" : "POST",
     );
     const id = saved.id ?? editId;
@@ -765,68 +796,278 @@
           </Card.Content>
         </Card.Root>
         <Card.Root>
-          <Card.Header
-            ><Card.Title
-              >{l(
-                "Device connection",
-                "Connessione al dispositivo",
-              )}</Card.Title
-            ><Card.Description
-              >{l(
-                "You can save an example door now and connect the opening device later.",
-                "Puoi salvare una porta di esempio e collegare il dispositivo di apertura in seguito.",
-              )}</Card.Description
-            ></Card.Header
-          >
-          <Card.Content class="space-y-5">
+          <Card.Header>
+            <Card.Title>{l("Connections", "Connessioni")}</Card.Title>
+          </Card.Header>
+          <Card.Content class="space-y-4">
             {#if owner && editId}
               <DoorConfiguration doorId={editId} {api} onloaded={loadConfig} />
             {/if}
-            <div class="space-y-2">
-              <Label for="door-integration">{t("Integration")}</Label
-              ><NativeSelect.Root
-                id="door-integration"
-                bind:value={draft.integration}
-                class="w-full"
-                ><NativeSelect.Option value="none"
-                  >{t("Connect later (example door)")}</NativeSelect.Option
-                ><NativeSelect.Option value="webhook"
-                  >{l(
-                    "Generic webhook",
-                    "Webhook generico",
-                  )}</NativeSelect.Option
-                ></NativeSelect.Root
-              >
-            </div>
-            {#if draft.integration === "webhook" && !loadingConfig}
-              <div class="space-y-3 rounded-lg border p-3">
-                <Label for="door-profile"
-                  >{l("Configuration", "Configurazione")}</Label
+            {#if !loadingConfig}
+              {#if !profiles.length}
+                <p class="text-sm text-muted-foreground">
+                  {l(
+                    "Example door. Add a connection to enable opening.",
+                    "Porta di esempio. Aggiungi una connessione per abilitare l’apertura.",
+                  )}
+                </p>
+              {/if}
+              {#each profiles as item, index (item)}
+                <div
+                  class="flex flex-wrap items-center gap-2 rounded-lg border p-3"
                 >
-                <NativeSelect.Root
-                  id="door-profile"
-                  class="w-full"
-                  value={String(selected)}
-                  onchange={(event) =>
-                    (selected = Number(event.currentTarget.value))}
-                >
-                  {#each profiles as item, index (item)}
-                    <NativeSelect.Option value={String(index)}>
-                      {item.name ||
-                        l(
-                          "New configuration",
-                          "Nuova configurazione",
-                        )}{index === active ? l(" · Active", " · Attiva") : ""}
-                    </NativeSelect.Option>
-                  {/each}
-                </NativeSelect.Root>
-                <div class="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" onclick={addProfile}>
-                    <Plus size={16} />{l(
-                      "Add configuration",
-                      "Aggiungi configurazione",
-                    )}
+                  <button
+                    type="button"
+                    class="min-w-24 flex-1 text-left"
+                    aria-expanded={selected === index}
+                    onclick={() => (selected = selected === index ? -1 : index)}
+                  >
+                    <strong class="block truncate"
+                      >{item.name ||
+                        l("New connection", "Nuova connessione")}</strong
+                    >
+                    <span class="text-sm text-muted-foreground"
+                      >{l("Generic webhook", "Webhook generico")}</span
+                    >
+                  </button>
+                  {#if active === index}
+                    <Badge variant="secondary">{l("Active", "Attiva")}</Badge>
+                  {:else}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onclick={() => (active = index)}
+                      >{l("Make active", "Rendi attiva")}</Button
+                    >
+                  {/if}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onclick={() => (selected = selected === index ? -1 : index)}
+                  >
+                    {selected === index ? l("Done", "Fine") : t("Edit")}
                   </Button>
+                </div>
+              {/each}
+              {#if profile}
+                <div class="space-y-4 rounded-lg border p-4">
+                  <div class="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onclick={() => run(copyConnection)}
+                      >{l("Copy", "Copia")}</Button
+                    >
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onclick={() => (transfer = "import")}
+                      >{l("Import", "Importa")}</Button
+                    >
+                  </div>
+                  <p class="text-xs text-muted-foreground">
+                    {l(
+                      "Copied JSON includes credentials. Only import trusted connections.",
+                      "Il JSON copiato include le credenziali. Importa solo connessioni attendibili.",
+                    )}
+                  </p>
+                  <Dialog.Root
+                    open={transfer !== null}
+                    onOpenChange={(open) => {
+                      if (!open) closeTransfer();
+                    }}
+                  >
+                    <Dialog.Content>
+                      <Dialog.Header>
+                        <Dialog.Title
+                          >{transfer === "copy"
+                            ? l("Copy configuration", "Copia configurazione")
+                            : l(
+                                "Import configuration",
+                                "Importa configurazione",
+                              )}</Dialog.Title
+                        >
+                        <Dialog.Description
+                          >{transfer === "copy"
+                            ? l(
+                                "Select and copy the JSON manually. It includes credentials.",
+                                "Seleziona e copia il JSON manualmente. Include le credenziali.",
+                              )
+                            : l(
+                                "Paste a trusted configuration to replace this connection. Review it before saving the door.",
+                                "Incolla una configurazione attendibile per sostituire questa connessione. Controllala prima di salvare la porta.",
+                              )}</Dialog.Description
+                        >
+                      </Dialog.Header>
+                      <Textarea
+                        aria-label="JSON"
+                        class="min-h-48 max-h-[45dvh] font-mono"
+                        spellcheck={false}
+                        readonly={transfer === "copy"}
+                        bind:value={json}
+                      />
+                      {#if importError}<p
+                          role="alert"
+                          class="text-sm text-destructive"
+                        >
+                          {importError}
+                        </p>{/if}
+                      <Dialog.Footer>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onclick={closeTransfer}>{t("Cancel")}</Button
+                        >
+                        {#if transfer === "import"}<Button
+                            type="button"
+                            disabled={!json.trim()}
+                            onclick={importConnection}
+                            >{l("Import", "Importa")}</Button
+                          >{/if}
+                      </Dialog.Footer>
+                    </Dialog.Content>
+                  </Dialog.Root>
+                  <Label for="door-profile-name"
+                    >{l("Configuration name", "Nome configurazione")}</Label
+                  >
+                  <Input
+                    id="door-profile-name"
+                    bind:value={profile.name}
+                    required
+                    maxlength={100}
+                  />
+                  <Label for="door-integration">{t("Integration")}</Label>
+                  <NativeSelect.Root
+                    id="door-integration"
+                    bind:value={profile.integration}
+                    class="w-full"
+                  >
+                    <NativeSelect.Option value="webhook"
+                      >{l(
+                        "Generic webhook",
+                        "Webhook generico",
+                      )}</NativeSelect.Option
+                    >
+                  </NativeSelect.Root>
+                  {#if profile.integration === "webhook"}
+                    <div class="space-y-2">
+                      <Label for="door-webhook-preset"
+                        >{l("Webhook preset", "Modello webhook")}</Label
+                      >
+                      <NativeSelect.Root
+                        id="door-webhook-preset"
+                        value={profile.preset}
+                        onchange={(event) =>
+                          applyPreset(event.currentTarget.value)}
+                        class="w-full"
+                      >
+                        <NativeSelect.Option value="custom"
+                          >{l(
+                            "Custom request",
+                            "Richiesta personalizzata",
+                          )}</NativeSelect.Option
+                        >
+                        <NativeSelect.Option value="ewelink"
+                          >eWeLink</NativeSelect.Option
+                        >
+                        <NativeSelect.Option value="shelly"
+                          >Shelly Cloud</NativeSelect.Option
+                        >
+                      </NativeSelect.Root>
+                    </div>
+                    <div class="space-y-2">
+                      <Label for="door-webhook"
+                        >{l("Webhook URL", "URL webhook")}</Label
+                      ><Input
+                        id="door-webhook"
+                        type="url"
+                        placeholder="https://example.com/unlock"
+                        bind:value={fields.url}
+                        onblur={() => {
+                          if (fields.url.includes("?")) {
+                            const request = splitWebhookURL(fields.url);
+                            if (request.url !== fields.url) {
+                              fields.url = request.url;
+                              fields.query = request.query.length
+                                ? request.query
+                                : [emptyPair()];
+                            }
+                          }
+                        }}
+                        autocomplete="off"
+                        required
+                      />
+                    </div>
+                    <KeyValueEditor
+                      label={l("Query parameters", "Parametri query")}
+                      bind:rows={fields.query}
+                    />
+                    <div class="space-y-2">
+                      <Label for="door-webhook-method"
+                        >{l("HTTP method", "Metodo HTTP")}</Label
+                      >
+                      <NativeSelect.Root
+                        id="door-webhook-method"
+                        bind:value={fields.method}
+                        class="w-full"
+                      >
+                        <NativeSelect.Option value=""
+                          >{l(
+                            "GET (default)",
+                            "GET (predefinito)",
+                          )}</NativeSelect.Option
+                        >
+                        {#each webhookMethods as method (method)}<NativeSelect.Option
+                            value={method}>{method}</NativeSelect.Option
+                          >{/each}
+                      </NativeSelect.Root>
+                    </div>
+                    <KeyValueEditor
+                      label={l("Headers", "Header")}
+                      bind:rows={fields.headers}
+                    />
+                    <div class="space-y-2">
+                      <Label for="door-webhook-body"
+                        >{l("Request body", "Corpo della richiesta")}</Label
+                      >
+                      <Textarea
+                        id="door-webhook-body"
+                        bind:value={fields.body}
+                        autocomplete="off"
+                      />
+                      <p class="text-sm text-muted-foreground">
+                        {l(
+                          "Optional raw body for POST, PUT, PATCH, DELETE or OPTIONS. Set Content-Type in the headers.",
+                          "Corpo facoltativo per POST, PUT, PATCH, DELETE o OPTIONS. Imposta Content-Type negli header.",
+                        )}
+                      </p>
+                    </div>
+                    <div class="space-y-2">
+                      <Label for="door-webhook-response"
+                        >{l("Success response", "Risposta di successo")}</Label
+                      >
+                      <NativeSelect.Root
+                        id="door-webhook-response"
+                        bind:value={fields.response}
+                        class="w-full"
+                      >
+                        <NativeSelect.Option value=""
+                          >{l(
+                            "HTTP 2xx (default)",
+                            "HTTP 2xx (predefinito)",
+                          )}</NativeSelect.Option
+                        >
+                        <NativeSelect.Option value="http"
+                          >HTTP 2xx</NativeSelect.Option
+                        >
+                        <NativeSelect.Option value="ewelink"
+                          >eWeLink JSON</NativeSelect.Option
+                        >
+                      </NativeSelect.Root>
+                    </div>
+                  {/if}
                   <Button
                     type="button"
                     variant="ghost"
@@ -836,169 +1077,11 @@
                     {l("Delete configuration", "Elimina configurazione")}
                   </Button>
                 </div>
-                <Label for="door-profile-name"
-                  >{l("Configuration name", "Nome configurazione")}</Label
-                >
-                <Input
-                  id="door-profile-name"
-                  bind:value={profile.name}
-                  required
-                  maxlength={100}
-                />
-                {#if selected !== active}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onclick={() => (active = selected)}
-                  >
-                    {l("Make active", "Rendi attiva")}
-                  </Button>
-                {/if}
-                <p class="text-sm text-muted-foreground">
-                  {l(
-                    "Opening this door uses",
-                    "Per aprire questa porta si usa",
-                  )} <strong class="break-all">{profiles[active].name}</strong>.
-                  {l(
-                    "Save the door to apply changes.",
-                    "Salva la porta per applicare le modifiche.",
-                  )}
-                </p>
-              </div>
-              <div class="space-y-2">
-                <Label for="door-webhook-preset"
-                  >{l("Webhook preset", "Modello webhook")}</Label
-                >
-                <NativeSelect.Root
-                  id="door-webhook-preset"
-                  value={profile.preset}
-                  onchange={(event) => applyPreset(event.currentTarget.value)}
-                  class="w-full"
-                >
-                  <NativeSelect.Option value="custom"
-                    >{l(
-                      "Custom request",
-                      "Richiesta personalizzata",
-                    )}</NativeSelect.Option
-                  >
-                  <NativeSelect.Option value="ewelink"
-                    >eWeLink</NativeSelect.Option
-                  >
-                  <NativeSelect.Option value="shelly"
-                    >Shelly Cloud</NativeSelect.Option
-                  >
-                </NativeSelect.Root>
-                <p class="text-sm text-muted-foreground">
-                  {l(
-                    "Presets replace the fields below with an editable example. Replace YOUR_WEBHOOK_CODE, or the Shelly host, YOUR_API_KEY and YOUR_DEVICE_ID, with your values before saving. Every preset uses the same generic webhook integration.",
-                    "I modelli sostituiscono i campi sottostanti con un esempio modificabile. Sostituisci YOUR_WEBHOOK_CODE oppure l’host Shelly, YOUR_API_KEY e YOUR_DEVICE_ID con i tuoi valori prima di salvare. Tutti i modelli usano la stessa integrazione webhook generica.",
-                  )}
-                </p>
-              </div>
-              <div class="space-y-2">
-                <Label for="door-webhook"
-                  >{l("Webhook URL", "URL webhook")}</Label
-                ><Input
-                  id="door-webhook"
-                  type="url"
-                  placeholder="https://example.com/unlock"
-                  bind:value={fields.url}
-                  onblur={() => {
-                    if (fields.url.includes("?")) {
-                      const request = splitWebhookURL(fields.url);
-                      if (request.url !== fields.url) {
-                        fields.url = request.url;
-                        fields.query = request.query.length
-                          ? request.query
-                          : [emptyPair()];
-                      }
-                    }
-                  }}
-                  autocomplete="off"
-                  required
-                />
-              </div>
-              <KeyValueEditor
-                label={l("Query parameters", "Parametri query")}
-                bind:rows={fields.query}
-              />
-              <div class="space-y-2">
-                <Label for="door-webhook-method"
-                  >{l("HTTP method", "Metodo HTTP")}</Label
-                >
-                <NativeSelect.Root
-                  id="door-webhook-method"
-                  bind:value={fields.method}
-                  class="w-full"
-                >
-                  <NativeSelect.Option value=""
-                    >{l(
-                      "GET (default)",
-                      "GET (predefinito)",
-                    )}</NativeSelect.Option
-                  >
-                  {#each webhookMethods as method (method)}<NativeSelect.Option
-                      value={method}>{method}</NativeSelect.Option
-                    >{/each}
-                </NativeSelect.Root>
-              </div>
-              <KeyValueEditor
-                label={l("Headers", "Header")}
-                bind:rows={fields.headers}
-              />
-              <div class="space-y-2">
-                <Label for="door-webhook-body"
-                  >{l("Request body", "Corpo della richiesta")}</Label
-                >
-                <Textarea
-                  id="door-webhook-body"
-                  bind:value={fields.body}
-                  autocomplete="off"
-                />
-                <p class="text-sm text-muted-foreground">
-                  {l(
-                    "Optional raw body for POST, PUT, PATCH, DELETE or OPTIONS. Set Content-Type in the headers.",
-                    "Corpo facoltativo per POST, PUT, PATCH, DELETE o OPTIONS. Imposta Content-Type negli header.",
-                  )}
-                </p>
-              </div>
-              <div class="space-y-2">
-                <Label for="door-webhook-response"
-                  >{l("Success response", "Risposta di successo")}</Label
-                >
-                <NativeSelect.Root
-                  id="door-webhook-response"
-                  bind:value={fields.response}
-                  class="w-full"
-                >
-                  <NativeSelect.Option value=""
-                    >{l(
-                      "HTTP 2xx (default)",
-                      "HTTP 2xx (predefinito)",
-                    )}</NativeSelect.Option
-                  >
-                  <NativeSelect.Option value="http"
-                    >HTTP 2xx</NativeSelect.Option
-                  >
-                  <NativeSelect.Option value="ewelink"
-                    >eWeLink JSON</NativeSelect.Option
-                  >
-                </NativeSelect.Root>
-              </div>
-              <p class="text-sm text-muted-foreground">
-                {l(
-                  "A successful response confirms request acceptance, not the physical door state.",
-                  "Una risposta positiva conferma l’accettazione della richiesta, non lo stato fisico della porta.",
-                )}
-              </p>
+              {/if}
+              <Button type="button" variant="outline" onclick={addProfile}>
+                <Plus size={16} />{l("Add connection", "Aggiungi connessione")}
+              </Button>
             {/if}
-            {#if draft.integration === "none"}<Alert.Root
-                ><Alert.Description
-                  >{t(
-                    "This is an example door. You will add a device connector later. No unlock request can be sent until it is connected.",
-                  )}</Alert.Description
-                ></Alert.Root
-              >{/if}
           </Card.Content>
         </Card.Root>
         <Card.Root>
@@ -1176,7 +1259,7 @@
           <dt class="text-muted-foreground">{t("Integration")}</dt>
           <dd>
             {detail.integration === "none"
-              ? t("Not connected yet")
+              ? l("Example door", "Porta di esempio")
               : l("Generic webhook", "Webhook generico")}
           </dd>
           <dt class="text-muted-foreground">
@@ -1297,7 +1380,7 @@
                     >{door.name}</strong
                   ><span class="truncate text-xs text-muted-foreground"
                     >{door.integration === "none"
-                      ? t("Not connected yet")
+                      ? l("Example door", "Porta di esempio")
                       : l(
                           "Generic webhook",
                           "Webhook generico",

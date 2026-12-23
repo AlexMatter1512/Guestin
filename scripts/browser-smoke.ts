@@ -1,6 +1,8 @@
 import { chromium, expect } from "@playwright/test";
 async function replayTour(page: any) {
-  await page.locator('[data-tour="nav-settings"]').click();
+  if (!(await page.locator('[data-tour="nav-settings"]:visible').isVisible()))
+    await page.locator('[data-tour="nav-other"]').click();
+  await page.locator('[data-tour="nav-settings"]:visible').click();
   await page.locator('[data-tour="app-tour"]').click();
 }
 import { mkdtempSync, rmSync } from "node:fs";
@@ -74,8 +76,9 @@ try {
   await expect(tour).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(tour).not.toBeVisible();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.locator('[data-tour="nav-properties"]').click();
+  if (!(await page.locator('.sidebar-other-items [data-tour="nav-properties"]').isVisible()))
+    await page.locator('[data-tour="nav-other"]').click();
+  await page.locator('.sidebar-other-items [data-tour="nav-properties"]').click();
   await page.locator('[data-tour="add-property"]').click();
   const propertyForm = page.locator("form").filter({
     has: page.getByRole("heading", { name: "Add property", exact: true }),
@@ -90,17 +93,10 @@ try {
     page.getByRole("heading", { name: "Add door", exact: true }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Doors", exact: true }).click();
-  await page.locator('[data-tour="new-code"]').click();
-  await page
-    .getByRole("button", { name: /Add door Connect an entrance/ })
-    .click();
-  const doorForm = page.locator("form").filter({
-    has: page.getByRole("heading", { name: "Add door", exact: true }),
-  });
+  await page.locator('[data-tour="new-door"]').click();
+  const doorForm = page.locator('[data-tour="door-form"]');
   await doorForm.getByLabel("Name", { exact: true }).fill("Entrance");
-  await doorForm
-    .getByRole("combobox", { name: "Integration", exact: true })
-    .selectOption("webhook");
+  await doorForm.getByRole("button", { name: "Add connection" }).click();
   await doorForm.getByLabel("Common door").click();
   const preset = doorForm.getByLabel("Webhook preset");
   await preset.selectOption("shelly");
@@ -143,16 +139,12 @@ try {
   await page.locator(".door-row").filter({ hasText: "Entrance" }).waitFor();
   await page.getByRole("button", { name: "Codes", exact: true }).click();
   await page.locator('[data-tour="new-code"]').click();
-  await page
-    .getByRole("button", { name: /Create access code Choose doors/ })
-    .click();
   await page.getByLabel("Guest name / label").fill("Maria Rossi");
   await page.getByLabel("Include breakfast").click();
   await page.getByLabel("Total breakfasts").fill("3");
-  const today = new Date().toLocaleDateString("en-CA", {
-    timeZone: "Europe/Rome",
-  });
-  await page.getByLabel("First breakfast date").fill(today);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Rome" });
+  await page.getByLabel("First breakfast date").click();
+  await page.getByRole("dialog").locator(`[data-value="${today}"] [data-bits-day]`).click();
   await page.getByRole("button", { name: "Save access code" }).click();
   await page
     .locator(".code-summary")
@@ -198,9 +190,6 @@ try {
   );
   expect(scopes.sort()).toEqual(["/guest/", "/host/"]);
   await page.locator('[data-tour="new-code"]').click();
-  await page
-    .getByRole("button", { name: /Create access code Choose doors/ })
-    .click();
   await page.getByLabel("Guest name / label").fill("Offline draft");
   await replayTour(page);
   await tour.getByRole("button", { name: "Skip tour" }).click();
@@ -226,7 +215,7 @@ try {
   ).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await page.getByLabel("Guest name / label").waitFor();
+  await expect(page.locator(".code-summary").first()).toBeVisible();
   await expect(tour).not.toBeVisible();
   await page.getByRole("button", { name: "Doors", exact: true }).click();
   await page.locator(".door-row").filter({ hasText: "Entrance" }).waitFor();
@@ -236,8 +225,9 @@ try {
     ),
   ).toBe(true);
   await page.screenshot({ path: join(dir, "host-mobile.png"), fullPage: true });
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: /^App tour / }).click();
+  await page.locator('[data-tour="nav-other"]').click();
+  await page.locator('[data-tour="nav-settings"]:visible').click();
+  await page.locator('[data-tour="app-tour"]').click();
   await expect(tour).toBeVisible();
   await page.screenshot({ path: join(dir, "tour-mobile.png"), fullPage: true });
   await tour.getByRole("button", { name: "Skip tour" }).click();

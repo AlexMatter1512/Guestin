@@ -218,6 +218,9 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   const firstRow = page.locator(`[data-code-id="${first.id}"]`);
   await expect(
+    firstRow.locator(".badges"),
+  ).not.toContainText("Main entrance");
+  await expect(
     firstRow.getByLabel("Successful requests: 0", { exact: true }),
   ).toBeVisible();
   await firstRow

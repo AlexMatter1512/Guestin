@@ -503,8 +503,8 @@ const italian: Record<string, string> = {
       "La struttura è pronta. Premi Porte, il pulsante evidenziato, per aggiungere una porta di esempio. Aggiungerai un connettore per il dispositivo più tardi.",
     "Click Add door. Give it a name such as “Example entrance”. You will add a device connector later, so no device account or credentials are needed now.":
       "Premi Aggiungi porta. Scegli un nome, ad esempio “Ingresso di esempio”. Aggiungerai un connettore per il dispositivo più tardi: per ora non servono account o credenziali del dispositivo.",
-    "Name your example door, leave Integration on Connect later, and click Save door. You will add a device connector later; this door cannot unlock anything yet.":
-      "Assegna un nome alla porta di esempio, lascia Integrazione su Collega più tardi e premi Salva porta. Aggiungerai un connettore per il dispositivo più tardi; questa porta non può ancora aprire nulla.",
+    "Name your example door and click Save door. You can add a device connector later to enable opening.":
+      "Assegna un nome alla porta di esempio e premi Salva porta. Potrai aggiungere una connessione più tardi per abilitare l’apertura.",
     "Enter a guest name, select your door below, and review its validity times. Breakfast is optional. Click Save access code when you’re ready.":
       "Inserisci il nome dell’ospite, seleziona la porta e controlla gli orari di validità. Le colazioni sono facoltative. Quando sei pronto, premi Salva codice di accesso.",
     " The example door stays inactive until you add its connector.":

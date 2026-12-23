@@ -459,8 +459,8 @@ test("named webhook configurations survive export and restore across keys", asyn
     const config = {
       active: 1,
       profiles: [
-        { name: "Main", config: { url: "https://example.test/first" } },
-        { name: "Backup", config: { url: "https://example.test/second" } },
+        { name: "Main", integration: "webhook", config: { url: "https://example.test/first" } },
+        { name: "Backup", integration: "webhook", config: { url: "https://example.test/second" } },
       ],
     };
     const door = (await from.req("doors", {

@@ -1561,6 +1561,10 @@ main {
   .shell:has(.quick-create) > main {
     padding-bottom: calc(var(--above-nav) + var(--switch-space) + 72px);
   }
+  /* Leave room to scroll the last setup action above the navigation and toast. */
+  .shell > main:has([data-tour="smtp"][data-tour-highlighted]) {
+    padding-bottom: calc(var(--above-nav) + 180px);
+  }
   /* A transformed ancestor would anchor fixed controls to the scrolling view. */
   .view-content:has(.audience-switch) {
     transform: none !important;
