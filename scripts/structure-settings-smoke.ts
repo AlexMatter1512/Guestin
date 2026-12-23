@@ -177,7 +177,7 @@ try {
     exact: true,
   });
   await expect(structure).toHaveValue(one.id);
-  await expect(page.locator(".page-heading h1")).toHaveText("Access codes");
+  await expect(page.locator(".page-heading h1 .date-picker-trigger")).toBeVisible();
   await expect(page.locator(".app-header h1")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Take the app tour", exact: true }),

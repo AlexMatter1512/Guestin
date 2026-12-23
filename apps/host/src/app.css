@@ -1449,27 +1449,6 @@ main {
 }
 
 /* Compact date navigation, with search available on demand. */
-.code-toolbar {
-  flex-wrap: nowrap;
-  gap: 0;
-}
-.code-toolbar > [data-slot="button"] {
-  flex-shrink: 0;
-  min-width: 36px;
-  width: 36px;
-  padding-inline: 0;
-}
-.code-toolbar .date-picker-trigger {
-  width: auto;
-  min-width: 0;
-  padding-inline: 8px;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-}
-.code-toolbar .today-button {
-  width: auto;
-  padding-inline: 8px;
-}
 .toolbar-spacer {
   flex: 1;
 }
@@ -1495,23 +1474,6 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-@media (max-width: 359px) {
-  .code-toolbar .date-picker-trigger {
-    font-size: 12px;
-    padding-inline: 4px;
-  }
-  .code-toolbar .date-picker-trigger svg {
-    display: none;
-  }
-  .code-toolbar .today-button {
-    font-size: 12px;
-    padding-inline: 4px;
-  }
-  .code-toolbar > [data-slot="button"] {
-    min-width: 32px;
-    width: 32px;
-  }
 }
 .door-row[data-dragging="true"] {
   background: var(--accent);
@@ -1595,9 +1557,6 @@ main {
   .shell .audience-switch :is(.selected, [data-state="active"]) {
     color: var(--primary-foreground);
     background: var(--primary);
-  }
-  .shell .code-date-controls {
-    margin-inline: auto;
   }
   .shell:has(.quick-create) > main {
     padding-bottom: calc(var(--above-nav) + var(--switch-space) + 72px);

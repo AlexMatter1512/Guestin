@@ -136,7 +136,7 @@ try {
       nativeRequests.push(request.url());
   });
   await page.goto(origin + "/host/");
-  await expect(page.locator(".page-heading h1")).toHaveText("Access codes");
+  await expect(page.locator(".page-heading h1 .date-picker-trigger")).toBeVisible();
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
   expect(await page.evaluate(() => typeof navigator.clipboard)).toBe(
     "undefined",

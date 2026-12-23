@@ -1,3 +1,4 @@
+import { swipeDay } from "./swipe-day";
 import { chromium, expect } from "@playwright/test";
 import { openDatabase } from "../server/db";
 import { formatDate } from "../shared/date-format";
@@ -141,7 +142,8 @@ try {
     );
     expect(overflow).toEqual([]);
   }
-  await route("codes", "Access codes");
+  await page.goto(origin + "/host/#/codes");
+  await expect(page.locator("h1 .date-picker-trigger")).toBeVisible();
   await expect(page.locator(".code-row")).toHaveCount(1);
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
@@ -162,12 +164,12 @@ try {
     expect(create.x + create.width).toBe(tabsBox.x + tabsBox.width);
     await fits();
     await capture("codes-" + width);
-    await page.getByRole("button", { name: "Next day", exact: true }).click();
+    await swipeDay(page, "left");
     const todayBox = (await page
       .getByRole("button", { name: "Go to today", exact: true })
       .boundingBox())!;
     const updatedTabs = (await page.locator(".code-view-tabs").boundingBox())!;
-    const updatedDate = (await page.locator(".code-toolbar").boundingBox())!;
+    const updatedDate = (await page.locator(".date-picker-trigger").boundingBox())!;
     expect(todayBox.y).toBeGreaterThanOrEqual(
       updatedDate.y + updatedDate.height,
     );

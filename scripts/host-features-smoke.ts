@@ -85,7 +85,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(origin + "/host/");
-  await expect(page.locator(".page-heading h1")).toHaveText("Access codes");
+  await expect(page.locator(".page-heading h1 .date-picker-trigger")).toBeVisible();
   await expect(page.locator(".guided-setup")).toHaveCount(0);
   await page.locator(".code-summary").click();
   await expect(page).toHaveURL(new RegExp("/host/#/codes/" + code.id + "$"));
@@ -242,7 +242,7 @@ try {
   await page.getByLabel("Email", { exact: true }).fill("staff@example.com");
   await page.getByLabel("Password", { exact: true }).fill("staff-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.locator(".page-heading h1")).toHaveText("Access codes");
+  await expect(page.locator(".page-heading h1 .date-picker-trigger")).toBeVisible();
   await expect(page.locator(".guided-setup")).toHaveCount(0);
   await expect(page.locator('[data-tour="code-form"]')).toHaveCount(0);
   await page.locator('[data-tour="nav-settings"]').click();
@@ -254,7 +254,7 @@ try {
   await page.getByLabel("Email", { exact: true }).fill("host@example.com");
   await page.getByLabel("Password", { exact: true }).fill("feature-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.locator(".page-heading h1")).toHaveText("Access codes");
+  await expect(page.locator(".page-heading h1 .date-picker-trigger")).toBeVisible();
   await page.locator('[data-tour="nav-settings"]').click();
   await page.locator('[data-tour="nav-data"]').click();
   await page

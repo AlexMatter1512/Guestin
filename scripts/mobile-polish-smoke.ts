@@ -1,3 +1,4 @@
+import { swipeDay } from "./swipe-day";
 import { chromium, expect } from "@playwright/test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -138,9 +139,9 @@ try {
     exact: true,
   });
   await expect(goToToday).toHaveCount(0);
-  await page.getByRole("button", { name: "Next day", exact: true }).click();
+  await swipeDay(page, "left");
   await expect(goToToday).toBeVisible();
-  await page.getByRole("button", { name: "Previous day", exact: true }).click();
+  await swipeDay(page, "right");
   await expect(goToToday).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "New code", exact: true }),
@@ -161,7 +162,7 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.getByRole("button", { name: "Next day", exact: true }).click();
+    await swipeDay(page, "left");
     await expect(goToToday).toBeVisible();
     expect(
       await page.evaluate(
@@ -438,6 +439,17 @@ try {
       .locator(`[data-code-id="${first.id}"]`)
       .getByLabel("Successful requests: 1", { exact: true }),
   ).toBeVisible();
+  const more = page.getByRole("button", { name: "More actions for Elena Rossi" });
+  const actions = page.locator(".code-actions-menu");
+  await more.click();
+  await actions.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByLabel("Guest name / label")).toHaveValue("Elena Rossi");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await more.click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await actions.getByRole("button", { name: "Revoke", exact: true }).click();
+  await expect(more).toHaveCount(0);
+  expect((await api("codes")).find((c: any) => c.id === first.id).revoked).toBe(true);
   expect(deviceCalls).toBe(1);
   expect(errors).toEqual([]);
   console.log(

@@ -81,7 +81,6 @@
     Sun,
     Moon,
     X,
-    ChevronLeft,
     Ellipsis,
     LogOut,
     ListFilter,
@@ -230,7 +229,7 @@
   let staffCodes = $state(false);
   function setStaffCodes(value: boolean) {
     staffCodes = value;
-    codeStatus = value ? "Non revoked" : "all";
+    codeStatus = "Non revoked";
     search = "";
     filtersOpen = false;
   }
@@ -244,7 +243,7 @@
     }
   }
   let codeDate = $state(""),
-    codeStatus = $state("all"),
+    codeStatus = $state("Non revoked"),
     detailCodeId = $state(""),
     codeActivity = $state(false),
     detailDoorId = $state(""),
@@ -554,9 +553,23 @@
     pOut = p?.checkOut ?? "11:00";
     propertyForm = true;
   }
-  function shiftDay(delta: number) {
-    const current = codeDate || dayAt(new Date().toISOString());
-    codeDate = new Date(Date.parse(current + "T12:00:00Z") + delta * 86400000)
+  let swipeStart: Touch | undefined;
+  function startSwipe(event: TouchEvent) {
+    swipeStart = undefined;
+    if (!datedList || event.touches.length !== 1) return;
+    if (event.target instanceof Element && event.target.closest("input, select, textarea, [role=dialog]")) return;
+    swipeStart = event.touches[0];
+  }
+  function finishSwipe(event: TouchEvent) {
+    const start = swipeStart;
+    swipeStart = undefined;
+    const end = event.changedTouches[0];
+    if (!datedList || !start || !end || start.identifier !== end.identifier) return;
+    const dx = end.clientX - start.clientX;
+    const dy = end.clientY - start.clientY;
+    if (Math.abs(dx) < 55 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+    const delta = dx < 0 ? 1 : -1;
+    codeDate = new Date(Date.parse(activeCodeDate + "T12:00:00Z") + delta * 86400000)
       .toISOString()
       .slice(0, 10);
   }
@@ -972,6 +985,7 @@
   const property = $derived(properties.find((p) => p.id === propertyId));
   const dayAt = $derived(propertyDay(property?.timezone ?? "UTC"));
   const todayCodeDate = $derived(dayAt(new Date(currentTime).toISOString()));
+  const datedList = $derived(tab === "Codes" && !editing && !detailCodeId && !staffCodes);
   const activeCodeDate = $derived(codeDate || todayCodeDate);
   const selectedDay = $derived(
     codesOnDay(activeCodeDate, property?.timezone ?? "UTC"),
@@ -1009,7 +1023,7 @@
     return groups.filter((group) => group.codes.length);
   });
   const hasCodeFilters = $derived(
-    !!search || codeStatus !== (staffCodes ? "Non revoked" : "all"),
+    !!search || codeStatus !== "Non revoked",
   );
   const stats = $derived.by(() => {
     const rows: Record<
@@ -1391,7 +1405,7 @@
     search = "";
     codeDate = "";
     staffCodes = false;
-    codeStatus = "all";
+    codeStatus = "Non revoked";
     error = "";
     notice = "";
     unread = { total: 0, global: 0, properties: {} };
@@ -1609,7 +1623,7 @@
         ? dayAt(data.grants[0].start)
         : (data.breakfast?.start ?? "");
     staffCodes = data.staff;
-    codeStatus = data.staff ? "Non revoked" : "all";
+    codeStatus = "Non revoked";
     await reload();
     notice = "Access code saved. The guest link is ready to share.";
     if (demoMode) detailCodeId = savedCode.id;
@@ -2353,11 +2367,34 @@
         >
     {/if}
     <main
+      class:dated-list={datedList}
+      ontouchstart={startSwipe}
+      ontouchend={finishSwipe}
+      ontouchcancel={() => (swipeStart = undefined)}
       class:settings-index={tab === "Other" ||
         (tab === "Settings" && !settingsPage)}
     >
       <div class="page-heading list-page-heading">
-        <h1>{t(pageTitle)}</h1>
+        {#if datedList}
+          <div class="code-date-controls">
+            <h1 aria-label={t("Access codes")}>
+              <AccessCalendar
+                value={activeCodeDate}
+                {codes}
+                {propertyId}
+                {dayAt}
+                onchange={(day) => (codeDate = day)}
+              />
+            </h1>
+            {#if activeCodeDate !== todayCodeDate}
+              <Button variant="ghost" class="quiet today-button" onclick={() => (codeDate = "")}>
+                {t("Go to today")}
+              </Button>
+            {/if}
+          </div>
+        {:else}
+          <h1>{t(pageTitle)}</h1>
+        {/if}
         <div class="code-list-tools">
           {#if tab === "Codes" && !editing && !detailCodeId}
             {#if desktop.current && (can("createAccessCodes") || can("createStaffCodes"))}
@@ -2388,7 +2425,7 @@
               title={t("Filters")}
               aria-expanded={filtersOpen}
               onclick={() => (filtersOpen = !filtersOpen)}
-              ><ListFilter size={17} />{codeStatus !== "all" ? "1" : ""}</Button
+              ><ListFilter size={17} />{codeStatus !== "Non revoked" ? "1" : ""}</Button
             >
           {/if}
           {#if desktop.current && tab === "Doors" && !doorEditor && !detailDoorId && can("createDoors")}
@@ -2958,41 +2995,6 @@
                     >{hostLanguage.current === "it" ? "Staff" : "Staff"}</Button
                   >
                 </div>
-                {#if !staffCodes}
-                  <div class="code-date-controls">
-                    <div class="calendar-bar code-toolbar">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={t("Previous day")}
-                        onclick={() => shiftDay(-1)}
-                        ><ChevronLeft size={18} /></Button
-                      >
-                      <AccessCalendar
-                        value={activeCodeDate}
-                        {codes}
-                        {propertyId}
-                        {dayAt}
-                        onchange={(day) => (codeDate = day)}
-                      />
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={t("Next day")}
-                        onclick={() => shiftDay(1)}
-                        ><ChevronRight size={18} /></Button
-                      >
-                    </div>
-                    {#if activeCodeDate !== todayCodeDate}
-                      <Button
-                        variant="ghost"
-                        class="quiet today-button"
-                        onclick={() => (codeDate = "")}
-                        >{t("Go to today")}</Button
-                      >
-                    {/if}
-                  </div>
-                {/if}
               </div>
               {#if filtersOpen}<div class="filter-panel">
                   <Label class="field-label"
@@ -3012,7 +3014,7 @@
                     class="quiet"
                     onclick={() => {
                       codeDate = "";
-                      codeStatus = staffCodes ? "Non revoked" : "all";
+                      codeStatus = "Non revoked";
                       search = "";
                     }}>{t("Clear filters")}</Button
                   >
@@ -3090,6 +3092,9 @@
                               label={c.label}
                               link={c.link}
                               revoked={!!c.revoked}
+                              canManage={canManageCode(c) && !busy}
+                              onedit={() => edit(c)}
+                              onrevoke={() => act(() => revoke(c))}
                               oncopy={() => void copy(c.link)}
                               onshare={() => act(() => prepareShare(c))}
                             />
@@ -3134,7 +3139,7 @@
                         onclick={() => {
                           search = "";
                           codeDate = "";
-                          codeStatus = staffCodes ? "Non revoked" : "all";
+                          codeStatus = "Non revoked";
                         }}>{t("Clear filters")}</Button
                       >{/if}
                   </div>{/if}

@@ -155,7 +155,7 @@ try {
   }
 
   await page.goto(origin + "/host/#/codes");
-  await expect(page.locator(".code-row")).toHaveCount(2);
+  await expect(page.locator(".code-row")).toHaveCount(1);
   await page.locator('[data-tour="new-code"]').click();
   await page.getByRole("dialog").getByRole("button", { name: /Create access code/ }).click();
   await page.getByLabel("Guest name / label").fill("Guest active");
@@ -168,12 +168,12 @@ try {
   await expect(page.getByLabel("Guest name / label")).toBeVisible();
   await saveForm();
   await warning.getByRole("button", { name: /View codes on/ }).click();
-  await expect(page.locator(".code-row")).toHaveCount(2);
+  await expect(page.locator(".code-row")).toHaveCount(1);
   await page.goBack();
   await expect(page.getByLabel("Guest name / label")).toHaveValue("Guest active");
   await page.reload();
   await expect(page).toHaveURL(origin + "/host/#/codes");
-  await expect(page.locator(".code-row")).toHaveCount(2);
+  await expect(page.locator(".code-row")).toHaveCount(1);
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page
     .getByRole("combobox", { name: "Status", exact: true })
@@ -427,9 +427,9 @@ try {
   ).toBeVisible();
   await page.getByRole("button", { name: "Guests", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Previous day", exact: true }),
+    page.locator("h1 .date-picker-trigger"),
   ).toBeVisible();
-  await expect(page.locator(".code-row")).toHaveCount(2);
+  await expect(page.locator(".code-row")).toHaveCount(1);
   // Notes remain opt-in when editing, and a hidden form preserves stored notes.
   await page.getByRole("button", { name: "Staff", exact: true }).click();
   const newCleaner = (await api("codes")).find(

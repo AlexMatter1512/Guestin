@@ -145,15 +145,29 @@
 }
 .code-date-controls {
   display: grid;
-  justify-items: center;
-  margin-left: auto;
+  justify-items: start;
+  min-width: 0;
 }
-.code-date-controls .code-toolbar {
-  margin: 0;
+.dated-list {
+  touch-action: pan-y pinch-zoom;
+  min-height: calc(100dvh - 76px);
+}
+.code-date-controls .date-picker-trigger {
+  padding: 0;
+  min-height: 44px;
+  font-size: clamp(20px, 6vw, 28px);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
 }
 .code-date-controls .today-button {
   min-height: 32px;
-  padding-inline: 8px;
+  padding-inline: 0;
+}
+@media (max-width: 359px) {
+  .code-date-controls .date-picker-trigger svg {
+    display: none;
+  }
 }
 @media (max-width: 639px) {
   .code-view-tabs {
@@ -161,9 +175,6 @@
   }
   .code-view-tabs .code-view-tab {
     padding-inline: 12px;
-  }
-  .code-date-controls .code-toolbar > button {
-    min-height: 44px;
   }
 }
 @media (max-width: 359px) {

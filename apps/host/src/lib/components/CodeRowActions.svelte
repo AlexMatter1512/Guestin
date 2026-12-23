@@ -1,7 +1,7 @@
 <script lang="ts">
   import { demoMode } from "$lib/transport";
   import { demoNavigate } from "../../../../../shared/demo-workspace";
-  import { Copy, Ellipsis, ExternalLink, Share2 } from "@lucide/svelte";
+  import { Ban, Copy, Ellipsis, ExternalLink, Pencil, Share2 } from "@lucide/svelte";
   import * as Popover from "$lib/components/ui/popover";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import { cn } from "$lib/utils";
@@ -10,12 +10,18 @@
     label,
     link,
     revoked,
+    canManage,
+    onedit,
+    onrevoke,
     oncopy,
     onshare,
   }: {
     label: string;
     link: string;
     revoked: boolean;
+    canManage: boolean;
+    onedit: () => void;
+    onrevoke: () => void;
     oncopy: () => void;
     onshare: () => void;
   } = $props();
@@ -74,6 +80,30 @@
         }}
       >
         <Copy size={18} />{t("Copy link")}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        class="code-menu-action"
+        disabled={!canManage}
+        onclick={() => {
+          open = false;
+          onedit();
+        }}
+      >
+        <Pencil size={18} />{t("Edit")}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        class="code-menu-action text-destructive"
+        disabled={!canManage || revoked}
+        onclick={() => {
+          open = false;
+          onrevoke();
+        }}
+      >
+        <Ban size={18} />{t("Revoke")}
       </Button>
     </Popover.Content>
   </Popover.Root>

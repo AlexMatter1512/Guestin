@@ -133,7 +133,7 @@ try {
     tour.getByRole("button", { name: "Next", exact: true }),
   ).toHaveCount(0);
   // Guidance points to a real navigation button rather than switching the page.
-  await expect(page.locator(".page-heading h1")).toHaveText("Access codes");
+  await expect(page.locator(".page-heading h1 .date-picker-trigger")).toBeVisible();
   await noSideEffects(page, [0, 0, 0]);
   await expect(page.locator('[data-tour="nav-other"]')).toHaveAttribute(
     "data-tour-highlighted",
