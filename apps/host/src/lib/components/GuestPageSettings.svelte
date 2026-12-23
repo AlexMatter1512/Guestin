@@ -34,6 +34,7 @@
           name: string;
           logo?: string | null;
           guestPage?: GuestPageSettings;
+          breakfastPasswordRequired?: boolean;
         }
       | undefined;
     doors: { id: string; propertyId: string; name: string }[];
@@ -53,6 +54,8 @@
     setting = guestPageSchema.parse(JSON.parse(savedSettings));
   });
 
+  let requirePassword = $derived(!!property?.breakfastPasswordRequired);
+  let password = $state("");
   let doorPicker = $state(false),
     selectedDoors = $state<string[]>([]);
   let previewFrame = $state("");
@@ -97,6 +100,14 @@
   }
   async function save() {
     if (!property || pending || !canEdit) return;
+    if (
+      requirePassword &&
+      (!property.breakfastPasswordRequired || password) &&
+      !password.trim()
+    ) {
+      error = t("Enter a breakfast password.");
+      return;
+    }
     pending = true;
     error = "";
     message = "";
@@ -104,10 +115,18 @@
       setting = guestPageSchema.parse(
         await api(
           `properties/${property.id}/guest-page`,
-          { guestPage: setting },
+          {
+            guestPage: setting,
+            redemptionPassword: requirePassword
+              ? password.trim() || undefined
+              : property.breakfastPasswordRequired
+                ? null
+                : undefined,
+          },
           "PATCH",
         ),
       );
+      password = "";
       await reload();
       message = t("Guest page settings saved.");
     } catch (e) {
@@ -139,8 +158,10 @@
             doorPicker = true;
           }}>{t("Open guest page")}</Button
         >
-        {#if canEdit}<Button type="button" variant="outline" onclick={openHistory}
-            >{t("Previous versions")}</Button
+        {#if canEdit}<Button
+            type="button"
+            variant="outline"
+            onclick={openHistory}>{t("Previous versions")}</Button
           >{/if}
       </div>
     </div>
@@ -182,6 +203,47 @@
         {/if}
       </div>
     </div>
+    {#if !demoMode}
+      <div class="stack rounded-lg border p-4">
+        <Label class="inline" for="require-breakfast-password">
+          <Switch
+            id="require-breakfast-password"
+            checked={requirePassword}
+            disabled={!canEdit || pending}
+            onCheckedChange={(checked) => {
+              requirePassword = checked;
+              password = "";
+            }}
+          />
+          {t("Require a password to use breakfasts")}
+        </Label>
+        <p class="muted">
+          {t(
+            "Guests enter this password each time they use breakfasts. The café totals password is separate.",
+          )}
+        </p>
+        {#if requirePassword && canEdit}
+          <Label for="breakfast-password">{t("Breakfast password")}</Label>
+          <Input
+            id="breakfast-password"
+            type="password"
+            autocomplete="new-password"
+            maxlength={128}
+            required={!property.breakfastPasswordRequired}
+            disabled={pending}
+            bind:value={password}
+          />
+          <p class="muted">
+            {t(
+              "Capitalization does not matter. Short passwords are easier to guess.",
+            )}
+            {#if property.breakfastPasswordRequired}{t(
+                "Leave blank to keep the current password.",
+              )}{/if}
+          </p>
+        {/if}
+      </div>
+    {/if}
     <GuestLocalizedEditor
       id="guest-intro"
       label={t("Intro text")}
@@ -201,7 +263,9 @@
     {#if canEdit}<Button type="submit" disabled={pending}
         >{t("Save guest page settings")}</Button
       >
-    {:else}<p class="muted">{t("Editing requires the Edit guest page permission.")}</p>{/if}
+    {:else}<p class="muted">
+        {t("Editing requires the Edit guest page permission.")}
+      </p>{/if}
   </form>
 {/if}
 

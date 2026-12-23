@@ -129,6 +129,11 @@ async function source() {
     "PUT",
   );
   await f.req(
+    `properties/${p.id}/guest-page`,
+    { guestPage: p.guestPage ?? {}, redemptionPassword: "staff-code" },
+    "PATCH",
+  );
+  await f.req(
     `properties/${p.id}/notifications`,
     { retentionMonths: 5 },
     "PATCH",
@@ -327,7 +332,11 @@ test("portable JSON preserves credentials, tokens, grants, breakfast ledger, met
     const before = (
       target.db.query("SELECT COUNT(*) n FROM redemptions").get() as any
     ).n;
-    await target.req("guest/breakfast", { quantity: 2 }, "POST", {
+    expect((await target.req("guest/breakfast", { quantity: 1 }, "POST", {
+      ...guestHeaders,
+      "Idempotency-Key": crypto.randomUUID(),
+    })).r.status).toBe(403);
+    await target.req("guest/breakfast", { quantity: 2, password: "staff-code" }, "POST", {
       ...guestHeaders,
       "Idempotency-Key": f.redemptionId,
     });
@@ -367,7 +376,7 @@ test("portable JSON preserves credentials, tokens, grants, breakfast ledger, met
         .creatorName,
     ).toBe("Source owner");
     // Reimporting an older snapshot cannot rewind redeemed quantities or revocation.
-    await target.req("guest/breakfast", { quantity: 1 }, "POST", {
+    await target.req("guest/breakfast", { quantity: 1, password: "staff-code" }, "POST", {
       ...guestHeaders,
       "Idempotency-Key": crypto.randomUUID(),
     });

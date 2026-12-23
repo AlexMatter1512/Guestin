@@ -65,6 +65,7 @@ export const backupSchema = z
           retentionMonths: z.number().int().min(1).max(120).default(3),
           maxNotifications: z.number().int().min(1).max(100000).default(1000),
           breakfastPassword: passwordHash.nullable().default(null),
+          redemptionPassword: passwordHash.nullable().default(null),
           templates: z
             .record(z.string(), z.record(z.string(), z.string().max(10000)))
             .optional(),

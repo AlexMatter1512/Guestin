@@ -999,6 +999,7 @@ export function createApp(
                 "SELECT notification_limit FROM property_settings WHERE property_id=?",
                 p.id,
               )?.notification_limit ?? 1000,
+            breakfastPasswordRequired: !!redemptionHash(p.id),
             breakfastProtected: !!get(
               "SELECT breakfast_password FROM property_settings WHERE property_id=?",
               p.id,
@@ -1104,12 +1105,36 @@ export function createApp(
       ),
     );
   });
+  function redemptionHash(propertyId: string): string | null {
+    return (
+      get(
+        "SELECT redemption_password FROM property_settings WHERE property_id=?",
+        propertyId,
+      )?.redemption_password ?? null
+    );
+  }
   app.patch("/api/v1/properties/:id/guest-page", async (c) => {
     permission(c, "editGuestPage");
-    const { guestPage } = z
-      .object({ guestPage: guestPageSchema })
+    const { guestPage, redemptionPassword } = z
+      .object({
+        guestPage: guestPageSchema,
+        redemptionPassword: z
+          .string()
+          .trim()
+          .min(1)
+          .max(128)
+          .nullable()
+          .optional(),
+      })
       .parse(await c.req.json());
     const id = c.req.param("id");
+    const hash = redemptionPassword
+      ? await passwordWork(() =>
+          Bun.password.hash(redemptionPassword.toLowerCase(), {
+            algorithm: "argon2id",
+          }),
+        )
+      : redemptionPassword;
     requireActiveProperty(id);
     const property = JSON.parse(
       get("SELECT data FROM properties WHERE id=?", id).data,
@@ -1119,11 +1144,19 @@ export function createApp(
       guestPage,
       new Date().toISOString(),
     );
-    run(
-      "UPDATE properties SET data=? WHERE id=?",
-      JSON.stringify({ ...property, ...next }),
-      id,
-    );
+    db.transaction(() => {
+      run(
+        "UPDATE properties SET data=? WHERE id=?",
+        JSON.stringify({ ...property, ...next }),
+        id,
+      );
+      if (hash !== undefined)
+        run(
+          "INSERT INTO property_settings(property_id,redemption_password) VALUES(?,?) ON CONFLICT(property_id) DO UPDATE SET redemption_password=excluded.redemption_password",
+          id,
+          hash,
+        );
+    })();
     return c.json(guestPage);
   });
   app.patch("/api/v1/properties/:id/notifications", async (c) => {
@@ -2048,6 +2081,8 @@ export function createApp(
       property: p.name,
       guestPage: guestPageView(p),
       timezone: p.timezone,
+      breakfastPasswordRequired:
+        !!d.breakfast && !!redemptionHash(r.property_id),
       breakfast: d.breakfast,
       breakfastUsed: get(
         "SELECT COALESCE(SUM(quantity),0) AS n FROM redemptions WHERE code_id=?",
@@ -2180,11 +2215,41 @@ export function createApp(
     return c.json(result);
   });
   app.post("/api/v1/guest/breakfast", async (c) => {
-    const { quantity } = z
-      .object({ quantity: z.number().int().min(1).max(1000) })
+    const { quantity, password } = z
+      .object({
+        quantity: z.number().int().min(1).max(1000),
+        password: z.string().trim().max(128).optional(),
+      })
       .parse(await c.req.json());
-    const r = guest(c),
-      id = actionId(c);
+    let r = guest(c);
+    const id = actionId(c);
+    const hash = redemptionHash(r.property_id);
+    if (hash) {
+      if (!password)
+        return c.json(
+          {
+            error: "Breakfast password required",
+            code: "breakfast_keyword_required",
+          },
+          403,
+        );
+      const identity = "breakfast:" + r.id;
+      checkAccountAttempts(c, identity);
+      const valid = await passwordWork(() =>
+        Bun.password.verify(password.toLowerCase(), hash),
+      );
+      // Re-read the code and protection after async verification, before the synchronous debit.
+      r = guest(c);
+      if (!valid || hash !== redemptionHash(r.property_id))
+        return c.json(
+          {
+            error: "Invalid breakfast password",
+            code: "breakfast_keyword_invalid",
+          },
+          403,
+        );
+      accountAttempts.clear(identity);
+    }
     const attribution = guestAttribution(c, r);
     let error: string | undefined;
     const result = db.transaction(() => {

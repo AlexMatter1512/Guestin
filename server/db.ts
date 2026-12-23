@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 export function openDatabase(path: string) {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new Database(path, { create: true });
@@ -134,6 +134,11 @@ export function openDatabase(path: string) {
     db.transaction(() => {
       db.exec(`CREATE TABLE server_settings(id INTEGER PRIMARY KEY CHECK(id=1),update_channel TEXT NOT NULL CHECK(update_channel IN ('latest','edge')));
         INSERT INTO migrations VALUES(11);`);
+    })();
+  if (!db.query("SELECT 1 FROM migrations WHERE version=12").get())
+    db.transaction(() => {
+      db.exec(`ALTER TABLE property_settings ADD COLUMN redemption_password TEXT;
+        INSERT INTO migrations VALUES(12);`);
     })();
   return db;
 }

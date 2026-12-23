@@ -155,8 +155,17 @@ try {
     async () => await (await fetch("/api/v1/codes")).json(),
   );
   const link = codes[0].link;
+  if (!(await page.locator('[data-tour="nav-guest-page"]').isVisible()))
+    await page.locator('[data-tour="nav-other"]').click();
+  await page.locator('[data-tour="nav-guest-page"]').click();
+  await page.getByRole("switch", { name: "Require a password to use breakfasts" }).click();
+  await page.getByLabel("Breakfast password", { exact: true }).fill("X");
+  await page.getByRole("button", { name: "Save guest page settings" }).click();
+  await expect(page.getByLabel("Breakfast password", { exact: true })).toHaveValue("");
+  await page.getByRole("button", { name: "Codes", exact: true }).click();
   const guest = await context.newPage();
   guest.on("pageerror", (e) => errors.push(e.message));
+  await guest.setViewportSize({ width: 360, height: 640 });
   await guest.goto(link);
   await guest.getByText("Maria Rossi", { exact: true }).waitFor();
   await guest.getByRole("link", { name: /Breakfast/ }).click();
@@ -166,7 +175,16 @@ try {
   await guest
     .getByRole("button", { name: "Use 1 breakfasts", exact: true })
     .click();
-  await guest.getByRole("button", { name: "Confirm", exact: true }).click();
+  const confirmBreakfast = guest.getByRole("button", { name: "Confirm", exact: true });
+  const password = guest.getByLabel("Breakfast Code", { exact: true });
+  await confirmBreakfast.click();
+  await expect(guest.getByText("Breakfast code is required")).toBeVisible();
+  await password.fill("wrong");
+  await confirmBreakfast.click();
+  await expect(guest.getByText("Invalid breakfast code")).toBeVisible();
+  await expect(password).toHaveValue("");
+  await password.fill("x");
+  await confirmBreakfast.click();
   await guest.getByText(/Used 1 breakfasts successfully/).waitFor();
   await guest.screenshot({ path: join(dir, "guest.png"), fullPage: true });
   const manifestHost = (await (

@@ -41,6 +41,7 @@ for (const previous of ["collaborators", "password-backoff"] as const)
       db.exec(
         "DROP TABLE server_settings; DROP TABLE display_settings; DROP TABLE smtp_settings; DROP TABLE email_verifications; DROP TABLE account_tokens; DROP TABLE account_mail_attempts; DROP TABLE password_reset_requests;",
       );
+      db.exec("ALTER TABLE property_settings DROP COLUMN redemption_password;");
       db.exec("ALTER TABLE property_settings DROP COLUMN notification_limit;");
       if (previous === "collaborators") {
         db.exec(
@@ -65,7 +66,7 @@ for (const previous of ["collaborators", "password-backoff"] as const)
       db = openDatabase(path);
       expect(
         (db.query("SELECT MAX(version) n FROM migrations").get() as any).n,
-      ).toBe(11);
+      ).toBe(12);
       expect(
         (db.query("SELECT role FROM users WHERE id='u'").get() as any).role,
       ).toBe("collaborator");

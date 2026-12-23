@@ -25,7 +25,7 @@ export function exportRecords(
       version: 1,
       exportedAt: new Date().toISOString(),
       properties: all(
-        "SELECT p.*,s.notification_months,s.notification_limit,s.breakfast_password,t.data templates FROM properties p LEFT JOIN property_settings s ON s.property_id=p.id LEFT JOIN templates t ON t.property_id=p.id" +
+        "SELECT p.*,s.notification_months,s.notification_limit,s.breakfast_password,s.redemption_password,t.data templates FROM properties p LEFT JOIN property_settings s ON s.property_id=p.id LEFT JOIN templates t ON t.property_id=p.id" +
           (propertyId ? " WHERE p.id=?" : ""),
         ...scope,
       ).map((p) => ({
@@ -34,6 +34,7 @@ export function exportRecords(
         retentionMonths: p.notification_months ?? 3,
         maxNotifications: p.notification_limit ?? 1000,
         breakfastPassword: p.breakfast_password,
+        redemptionPassword: p.redemption_password,
         ...(p.templates ? { templates: JSON.parse(p.templates) } : {}),
       })),
       doors: all(
@@ -153,11 +154,12 @@ export function restoreRecords(
       }
       run("INSERT INTO properties VALUES(?,?)", p.id, JSON.stringify(p.data));
       run(
-        "INSERT INTO property_settings(property_id,notification_months,breakfast_password,notification_limit) VALUES(?,?,?,?)",
+        "INSERT INTO property_settings(property_id,notification_months,breakfast_password,notification_limit,redemption_password) VALUES(?,?,?,?,?)",
         p.id,
         p.retentionMonths,
         p.breakfastPassword,
         p.maxNotifications,
+        p.redemptionPassword,
       );
       if (p.templates)
         run(

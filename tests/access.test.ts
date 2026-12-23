@@ -904,7 +904,7 @@ test("wipe requires owner, exact phrase and password; destroys records and sessi
       ).toBe(0);
     expect(
       (f.db.query("SELECT MAX(version) n FROM migrations").get() as any).n,
-    ).toBe(11);
+    ).toBe(12);
     expect(
       (
         await f.req("auth/setup", {
@@ -1218,6 +1218,57 @@ test("push event choices can explicitly select none or exclude invalid page atte
       { clientIP: "192.0.2.2" },
     );
     expect(f.db.query("SELECT * FROM jobs").all()).toHaveLength(1);
+  } finally {
+    f.db.close();
+  }
+});
+
+test("breakfast passwords are nonblank, scoped to redemption and required on every use", async () => {
+  const f = await fixture();
+  try {
+    const path = "properties/" + f.property.id + "/guest-page";
+    const update = (redemptionPassword?: string | null) =>
+      f.req(path, { guestPage: {}, redemptionPassword }, { method: "PATCH" });
+    const read = async () =>
+      (await f.req("guest", undefined, { guest: f.guest })).data;
+    const redeem = (password?: string, id = crypto.randomUUID()) =>
+      f.req(
+        "guest/breakfast",
+        { quantity: 1, password },
+        { guest: f.guest, id },
+      );
+    expect((await read()).breakfastPasswordRequired).toBe(false);
+    expect((await update("   ")).r.status).toBe(400);
+    expect((await update(" X ")).r.status).toBe(200);
+    expect((await update()).r.status).toBe(200);
+    expect((await read()).breakfastPasswordRequired).toBe(true);
+    expect(
+      (
+        await f.req("public/breakfast/" + f.property.id, undefined, {
+          auth: false,
+        })
+      ).r.status,
+    ).toBe(200);
+    const id = crypto.randomUUID();
+    expect((await redeem(undefined, id)).r.status).toBe(403);
+    expect((await redeem("wrong", id)).r.status).toBe(403);
+    expect((await read()).breakfastUsed).toBe(0);
+    expect((await redeem(" x ", id)).r.status).toBe(200);
+    expect((await redeem("X", id)).r.status).toBe(200);
+    expect((await redeem()).r.status).toBe(403);
+    expect((await update("new secret")).r.status).toBe(200);
+    expect((await redeem("X")).r.status).toBe(403);
+    expect((await read()).breakfastUsed).toBe(1);
+    for (const result of [
+      await read(),
+      (await f.req("properties")).data,
+      (await f.req(path + "/versions")).data,
+    ]) {
+      expect(JSON.stringify(result)).not.toContain("new secret");
+      expect(JSON.stringify(result)).not.toContain("$argon2");
+    }
+    expect((await update(null)).r.status).toBe(200);
+    expect((await redeem()).r.status).toBe(200);
   } finally {
     f.db.close();
   }

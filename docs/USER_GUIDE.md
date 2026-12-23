@@ -7,6 +7,7 @@
 - [Team permissions](#team-permissions)
 - [Structures, doors and access codes](#structures-doors-and-access-codes)
 - [Shared date format](#shared-date-format)
+- [Breakfast redemption](#breakfast-redemption)
 - [Partner breakfast page](#partner-breakfast-page)
 - [Notification history and push](#notification-history-and-push)
 
@@ -55,6 +56,12 @@ Device integrations report whether a request was accepted by the provider; they 
 ## Shared date format
 
 Under **Settings → Appearance**, owners can choose a workspace-wide date format: `dd/mm/yyyy` (default), `mm/dd/yyyy` or `yyyy-mm-dd`. It applies to the host, guest and breakfast pages, editable date fields, history and push notification dates. Stored dates and API values remain ISO dates/timestamps. Other host devices and open breakfast pages refresh automatically; guest pages pick up changes when loaded or focused.
+
+## Breakfast redemption
+
+In **Other → Guest Page**, turn on **Require a password to use breakfasts**, enter a password and save. This applies to every guest link for the selected property, including existing links. Guests select the quantity and enter the staff code when confirming. A missing or incorrect code leaves the balance unchanged.
+
+The code can be one character long. Choose a longer code to make guessing harder. Case and surrounding spaces are ignored. Leave the password field empty when editing to keep the saved code, or turn the switch off and save to remove it. This setting is independent of the partner totals page.
 
 ## Partner breakfast page
 

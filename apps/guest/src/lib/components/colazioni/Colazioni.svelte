@@ -7,6 +7,7 @@
     breakfast,
     today,
     timezone,
+    passwordRequired = false,
     onRedeem,
     onSuccessDismiss = () => {},
   }: {
@@ -14,9 +15,12 @@
     breakfast: Breakfast;
     today: string;
     timezone: string;
-    onRedeem: (quantity: number) => Promise<void>;
+    passwordRequired?: boolean;
+    onRedeem: (quantity: number, password?: string) => Promise<void>;
     onSuccessDismiss?: () => void;
   } = $props();
+  let password = $state("");
+  let passwordError = $state("");
   let selectedToUse = $state(0),
     message = $state(""),
     showModal = $state(false),
@@ -58,7 +62,10 @@
       showConfirmModal = true;
   }
   function cancelUse() {
-    if (!pending) showConfirmModal = false;
+    if (pending) return;
+    password = "";
+    passwordError = "";
+    showConfirmModal = false;
   }
   function increment() {
     if (!pending && selectedToUse < remaining_colazioni) selectedToUse++;
@@ -76,7 +83,12 @@
   async function confirmUse() {
     if (pending || selectedToUse <= 0 || selectedToUse > remaining_colazioni)
       return;
-    showConfirmModal = false;
+    if (passwordRequired && !password.trim()) {
+      passwordError = t("breakfast_keyword_required");
+      return;
+    }
+    const credential = passwordRequired ? password.trim() : undefined;
+    cancelUse();
     if (!canUseBreakfast) {
       errorDetails = {
         currentDate: today,
@@ -89,7 +101,7 @@
     pending = true;
     succeeded = false;
     try {
-      await onRedeem(quantity);
+      await onRedeem(quantity, credential);
       selectedToUse = 0;
       succeeded = true;
       message = `✅ ${t("used")} ${quantity} ${t("colazioni")} ${t("successfully")}`;
@@ -99,7 +111,17 @@
         onSuccessDismiss();
       }, 3000);
     } catch (e) {
-      if (!canUseBreakfast || (e as any)?.code === "USAGE_PERIOD_INVALID")
+      if (
+        passwordRequired &&
+        ((e as any)?.code === "breakfast_keyword_invalid" ||
+          (e as any)?.code === "breakfast_keyword_required")
+      ) {
+        passwordError = t((e as any).code);
+        showConfirmModal = true;
+      } else if (
+        !canUseBreakfast ||
+        (e as any)?.code === "USAGE_PERIOD_INVALID"
+      )
         errorDetails = {
           currentDate: today,
           allowedStart: breakfast.start,
@@ -231,7 +253,7 @@
     class="fixed inset-0 m-0 h-full w-full max-w-none max-h-none p-0 border-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
   >
     <div
-      class="bg-white rounded-2xl p-8 shadow-2xl text-center max-w-md border border-slate-200"
+      class="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl text-center w-full max-w-md max-h-full overflow-y-auto border border-slate-200"
     >
       <div
         class="w-16 h-16 bg-gradient-to-r from-amber-400 to-orange-400 rounded-2xl flex items-center justify-center mx-auto mb-6"
@@ -260,6 +282,29 @@
         >?
       </p>
 
+      {#if passwordRequired}
+        <label class="block text-left mb-5 font-medium text-slate-800">
+          {t("breakfast_keyword")}
+          <input
+            type="password"
+            autocomplete="off"
+            maxlength={128}
+            class="mt-2 block w-full rounded-xl border border-slate-300 p-3 text-base"
+            placeholder={t("enter_breakfast_keyword")}
+            bind:value={password}
+            oninput={() => (passwordError = "")}
+            onkeydown={(event) => {
+              if (event.key === "Enter" && !event.isComposing) {
+                event.preventDefault();
+                void confirmUse();
+              }
+            }}
+          />
+        </label>
+        {#if passwordError}<p role="alert" class="mb-4 text-red-700">
+            {passwordError}
+          </p>{/if}
+      {/if}
       <div class="flex space-x-4">
         <button
           onclick={cancelUse}

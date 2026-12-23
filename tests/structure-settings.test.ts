@@ -426,7 +426,7 @@ test("v2 migration backfills statistics before retention can delete old events",
             .query("SELECT MAX(version) version FROM migrations")
             .get() as any
         ).version,
-      ).toBe(11);
+      ).toBe(12);
       pruneNotifications(upgraded);
       expect(
         upgraded

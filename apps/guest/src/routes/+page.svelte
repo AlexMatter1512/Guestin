@@ -295,7 +295,7 @@
     const result = await r.json();
     if (credential !== guestTokenFromURL(location.href))
       throw Object.assign(Error("Guest link changed"), { stale: true });
-    if (!r.ok) throw Object.assign(Error(result.error), { status: r.status });
+    if (!r.ok) throw Object.assign(Error(result.error), { status: r.status, code: result.code });
     return result;
   }
   async function load() {
@@ -347,7 +347,7 @@
       activeAction = false;
     }
   }
-  async function redeem(quantity: number) {
+  async function redeem(quantity: number, password?: string) {
     if (previewQuery || data?.preview) throw Error(guestText("previewBanner"));
     if (activeAction) throw Error(guestText("offline"));
     if (!navigator.onLine) throw Error(guestText("offline"));
@@ -360,7 +360,7 @@
     savePending({ id, quantity, codeId });
     activeAction = true;
     try {
-      const result = await request("/breakfast", { quantity }, id);
+      const result = await request("/breakfast", { quantity, password }, id);
       savePending(null);
       hasRedeemed = true;
       if (data)
@@ -638,6 +638,7 @@
                 breakfast={data.breakfast}
                 {today}
                 timezone={data.timezone}
+                passwordRequired={data.breakfastPasswordRequired}
                 onRedeem={redeem}
                 onSuccessDismiss={() => (hasRedeemed = false)}
               />
